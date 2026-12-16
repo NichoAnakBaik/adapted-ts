@@ -23,7 +23,8 @@ export default function SiswaSertifikatClient({ certificates }: { certificates: 
           {certificates.map((cert) => {
             const isPending = cert.status === 'PENDING';
             const availableDate = cert.available_at ? new Date(cert.available_at) : null;
-            const isLocked = isPending && availableDate && availableDate > new Date();
+            // Bisa diunduh hanya jika sudah disetujui admin dan file sertifikat sudah diunggah
+            const isLocked = isPending || !cert.file_url || (availableDate !== null && availableDate > new Date());
             
             return (
               <div key={cert.id} className={`bg-white rounded-2xl p-6 shadow-sm border flex flex-col items-center text-center relative overflow-hidden transition-colors ${isLocked ? 'border-gray-200 opacity-90' : 'border-gray-100 group hover:border-namsan-primary'}`}>
@@ -44,7 +45,7 @@ export default function SiswaSertifikatClient({ certificates }: { certificates: 
                 </span>
                 
                 <h3 className="text-lg font-bold text-namsan-text mb-1">{cert.class.name}</h3>
-                <p className="text-sm text-gray-500 mb-6">Instruktur: {cert.class.teacher.nama_lengkap}</p>
+                <p className="text-sm text-gray-500 mb-6">Instruktur: {cert.class.teacher?.nama_lengkap || "-"}</p>
                 
                 <div className="mt-auto w-full">
                   {isLocked ? (
@@ -53,7 +54,9 @@ export default function SiswaSertifikatClient({ certificates }: { certificates: 
                       <div className="flex flex-col items-center leading-tight">
                         <span>Sedang Diproses</span>
                         <span className="text-[10px] font-medium mt-0.5 opacity-80">
-                          (Tersedia {availableDate ? availableDate.toLocaleDateString('id-ID') : 'H+3'})
+                          {availableDate && availableDate > new Date()
+                            ? `(Tersedia ${availableDate.toLocaleDateString('id-ID')})`
+                            : "(Menunggu persetujuan admin)"}
                         </span>
                       </div>
                     </div>

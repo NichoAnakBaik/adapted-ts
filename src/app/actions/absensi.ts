@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GEMINI_MODEL, withGeminiRetry } from "@/lib/aiEvaluator";
+import { ACTIVE_ENROLLMENT, canAccessClass, canManageClass, getUserFullName } from "@/lib/access";
 
 async function checkAuth(role?: string) {
   const session = await getSession();
@@ -19,7 +21,7 @@ async function checkAuth(role?: string) {
 export async function getStudentClasses() {
   const session = await checkAuth("SISWA");
   const enrollments = await prisma.enrollment.findMany({
-    where: { student_id: session.user.id },
+    where: { student_id: session.user.id, status: ACTIVE_ENROLLMENT },
     include: { class: { select: { id: true, name: true, type: true } } },
     orderBy: { created_at: 'desc' }
   });
@@ -28,6 +30,7 @@ export async function getStudentClasses() {
 
 export async function getStudentAttendanceSessions(classId: string) {
   const session = await checkAuth("SISWA");
+  if (!(await canAccessClass(session, classId))) return [];
   
   return prisma.attendanceSession.findMany({
     where: { class_id: classId },
@@ -42,6 +45,11 @@ export async function getStudentAttendanceSessions(classId: string) {
 
 export async function studentMarkAttendance(sessionId: string, notes?: string) {
   const session = await checkAuth("SISWA");
+
+  const target = await prisma.attendanceSession.findUnique({ where: { id: sessionId }, select: { class_id: true } });
+  if (!target || !(await canAccessClass(session, target.class_id))) {
+    return { error: "Sesi absensi tidak ditemukan untuk kelas Anda." };
+  }
   
   const existing = await prisma.attendance.findFirst({
     where: {
@@ -75,7 +83,7 @@ export async function studentMarkAttendance(sessionId: string, notes?: string) {
     await createNotification(
       attSession.class.teacher_id,
       "Absensi Diisi",
-      `${session.user.nama_lengkap} telah mengisi absensi untuk ${attSession.title} di kelas ${attSession.class.name}.`,
+      `${await getUserFullName(session.user.id, session.user.username)} telah mengisi absensi untuk ${attSession.title} di kelas ${attSession.class.name}.`,
       `/pengajar/absensi` // Atau link spesifik jika ada
     );
   }
@@ -96,7 +104,8 @@ export async function getClassesForTeacher() {
 }
 
 export async function getTeacherAttendanceSessions(classId: string) {
-  await checkAuth("PENGAJAR");
+  const session = await checkAuth("PENGAJAR");
+  if (!(await canManageClass(session, classId))) return [];
   
   return prisma.attendanceSession.findMany({
     where: { class_id: classId },
@@ -110,7 +119,9 @@ export async function getTeacherAttendanceSessions(classId: string) {
 }
 
 export async function generateAttendanceSessions(classId: string, count: number) {
-  await checkAuth("PENGAJAR");
+  const auth = await checkAuth("PENGAJAR");
+  if (!(await canManageClass(auth, classId))) return { error: "Akses ditolak" };
+  count = Math.min(Math.max(Math.floor(Number(count) || 0), 1), 50);
   
   const existing = await prisma.attendanceSession.count({
     where: { class_id: classId }
@@ -133,7 +144,9 @@ export async function generateAttendanceSessions(classId: string, count: number)
 }
 
 export async function updateAttendanceSession(sessionId: string, formData: FormData) {
-  await checkAuth("PENGAJAR");
+  const auth = await checkAuth("PENGAJAR");
+  const owned = await prisma.attendanceSession.findUnique({ where: { id: sessionId }, select: { class_id: true } });
+  if (!owned || !(await canManageClass(auth, owned.class_id))) return { error: "Akses ditolak" };
   
   const dateStr = formData.get("date") as string;
   const description = formData.get("description") as string;
@@ -150,7 +163,7 @@ export async function updateAttendanceSession(sessionId: string, formData: FormD
   });
 
   // Notifikasi ke siswa bahwa sesi telah diupdate/dibuka
-  const studentIds = session.class.enrollments.map((e: any) => e.student_id);
+  const studentIds = session.class.enrollments.filter((e: any) => e.status === ACTIVE_ENROLLMENT).map((e: any) => e.student_id);
   if (studentIds.length > 0) {
     const { createNotificationsForUsers } = await import("./notification");
     await createNotificationsForUsers(
@@ -162,7 +175,7 @@ export async function updateAttendanceSession(sessionId: string, formData: FormD
   }
 
   // AI Quiz Generation logic
-  if (description && description.length > 10) {
+  if (description && description.length > 10 && process.env.GEMINI_API_KEY) {
     const examTitle = `Latihan Harian: ${title}`;
     const existingExam = await prisma.exam.findFirst({
       where: {
@@ -173,12 +186,12 @@ export async function updateAttendanceSession(sessionId: string, formData: FormD
 
     if (!existingExam) {
       try {
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+        const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
         
         const prompt = `Anda adalah guru bahasa Korea ahli. Berdasarkan deskripsi materi pertemuan berikut ini: "${description}"\n\nBuatkan 5 soal latihan tingkat dasar yang relevan dengan materi tersebut untuk menguji pemahaman siswa.\n\nSyarat penting:\n1. Variasikan tipe soal (field "type") sesuai kecocokan materi, gunakan salah satu dari: "READING", "WRITING", "SPEAKING", "LISTENING", atau "MULTIPLE_CHOICE".\n2. Walaupun tipe soal bervariasi, pastikan format menjawabnya tetap berupa pilihan ganda (A, B, C, D).\n3. Anda WAJIB merespons HANYA dengan JSON murni (array of objects), tanpa markdown, tanpa penjelasan lain.\n\nFormat output harus sama persis seperti ini:\n[\n  {\n    "type": "READING",\n    "question_text": "Apa arti kata X?",\n    "option_a": "A",\n    "option_b": "B",\n    "option_c": "C",\n    "option_d": "D",\n    "answer_key": "A"\n  }\n]`;
 
-        const result = await model.generateContent(prompt);
+        const result = await withGeminiRetry(() => model.generateContent(prompt));
         let text = result.response.text();
         
         // Robust extraction: Find the first '[' and last ']'
@@ -211,7 +224,7 @@ export async function updateAttendanceSession(sessionId: string, formData: FormD
                     option_b: q.option_b || "B",
                     option_c: q.option_c || "C",
                     option_d: q.option_d || "D",
-                    answer_key: q.answer_key || "A",
+                    answer_key: ["A", "B", "C", "D"].includes(String(q.answer_key || "").trim().toUpperCase()) ? String(q.answer_key).trim().toUpperCase() : "A",
                     difficulty: 2
                   };
                 })
@@ -226,7 +239,7 @@ export async function updateAttendanceSession(sessionId: string, formData: FormD
               studentIds,
               "Kuis Baru (AI)",
               `Kuis latihan harian baru "${examTitle}" telah dibuat secara otomatis untuk kelas ${session.class.name}.`,
-              `/siswa/ujian`
+              `/siswa/kuis`
             );
           }
           return { success: true, quizGenerated: true };
@@ -249,7 +262,8 @@ export async function updateAttendanceSession(sessionId: string, formData: FormD
 }
 
 export async function createSingleAttendanceSession(classId: string) {
-  await checkAuth("PENGAJAR");
+  const auth = await checkAuth("PENGAJAR");
+  if (!(await canManageClass(auth, classId))) return { error: "Akses ditolak" };
 
   const existingCount = await prisma.attendanceSession.count({
     where: { class_id: classId }
@@ -263,7 +277,7 @@ export async function createSingleAttendanceSession(classId: string) {
     include: { class: { include: { enrollments: true } } }
   });
 
-  const studentIds = newSession.class.enrollments.map((e: any) => e.student_id);
+  const studentIds = newSession.class.enrollments.filter((e: any) => e.status === ACTIVE_ENROLLMENT).map((e: any) => e.student_id);
   if (studentIds.length > 0) {
     const { createNotificationsForUsers } = await import("./notification");
     await createNotificationsForUsers(
@@ -278,7 +292,9 @@ export async function createSingleAttendanceSession(classId: string) {
 }
 
 export async function deleteAttendanceSession(sessionId: string) {
-  await checkAuth("PENGAJAR");
+  const auth = await checkAuth("PENGAJAR");
+  const owned = await prisma.attendanceSession.findUnique({ where: { id: sessionId }, select: { class_id: true } });
+  if (!owned || !(await canManageClass(auth, owned.class_id))) return { error: "Akses ditolak" };
 
   await prisma.attendanceSession.delete({
     where: { id: sessionId }
@@ -288,15 +304,15 @@ export async function deleteAttendanceSession(sessionId: string) {
 }
 
 export async function getSessionAttendances(sessionId: string) {
-  // Can be called by PENGAJAR or ADMIN
-  await checkAuth(); 
-  
+  // Hanya PENGAJAR pemilik kelas atau ADMIN
+  const auth = await checkAuth();
+
   const session = await prisma.attendanceSession.findUnique({
     where: { id: sessionId },
     select: { class_id: true }
   });
 
-  if (!session) return [];
+  if (!session || !(await canManageClass(auth, session.class_id))) return [];
 
   return prisma.attendance.findMany({
     where: { 

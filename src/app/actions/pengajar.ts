@@ -8,6 +8,8 @@ import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GEMINI_MODEL, withGeminiRetry } from "@/lib/aiEvaluator";
+import { getUserFullName } from "@/lib/access";
 
 
 // Basic authorization check for Pengajar
@@ -24,6 +26,7 @@ async function checkPengajarAuth() {
 export async function getTeacherDashboardStats() {
   const session = await checkPengajarAuth();
   const teacherId = session.user.id;
+  const teacherName = await getUserFullName(teacherId, session.user.username);
 
   const activeClassesCount = await prisma.class.count({
     where: { teacher_id: teacherId }
@@ -95,10 +98,10 @@ export async function getTeacherDashboardStats() {
     const geminiApiKey = process.env.GEMINI_API_KEY;
     if (geminiApiKey) {
       try {
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+        const genAI = new GoogleGenerativeAI(geminiApiKey);
+        const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
         const prompt = `
-          Kamu adalah asisten AI penasihat akademik (mentor pengajar) untuk Pengajar bahasa Korea bernama ${session.user.username}.
+          Kamu adalah asisten AI penasihat akademik (mentor pengajar) untuk Pengajar bahasa Korea bernama ${teacherName}.
           Berikut adalah performa murid-murid di seluruh kelasnya:
           - Total Murid: ${uniqueStudentsCount}
           - Rata-rata Kehadiran Murid (Absensi): ${globalAttendanceRate}%
@@ -111,7 +114,7 @@ export async function getTeacherDashboardStats() {
           2. Selipkan ide asyik atau out-of-the-box untuk membantu murid menutupi kelemahan di bagian ${weakPointName}.
           3. Gunakan bahasa Indonesia santai (boleh pakai kata sapaan akrab, singkatan wajar) dan sertakan 1-2 emoji agar tidak kaku!
         `;
-        const result = await model.generateContent(prompt);
+        const result = await withGeminiRetry(() => model.generateContent(prompt));
         recommendationText = result.response.text().trim();
       } catch (e) {
         console.error("Gemini Teacher Recommendation Error:", e);
@@ -124,7 +127,7 @@ export async function getTeacherDashboardStats() {
   }
 
   return {
-    teacherName: session.user.username,
+    teacherName,
     activeClassesCount,
     uniqueStudentsCount,
     examsCount,
@@ -320,10 +323,10 @@ export async function getTeacherAnalytics() {
     if (geminiApiKey) {
       try {
         const genAI = new GoogleGenerativeAI(geminiApiKey);
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-pro" });
+        const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
         
         const prompt = `
-          Kamu adalah AI Asisten Pengajar (Guru) Namsan Korean Course untuk pengajar bernama ${session.user.nama_lengkap}.
+          Kamu adalah AI Asisten Pengajar (Guru) Namsan Korean Course untuk pengajar bernama ${await getUserFullName(session.user.id, session.user.username)}.
           Kamu baru saja menjalankan algoritma **K-Means Clustering** untuk mengelompokkan kemampuan siswa di kelas secara dinamis.
           Tugasmu adalah menyajikan laporan analitik pedagogik dalam format Markdown yang indah, rapi, dan mudah dibaca.
           
@@ -340,7 +343,7 @@ export async function getTeacherAnalytics() {
           
           Gunakan bahasa Indonesia yang profesional, empatik, namun ringkas dan *actionable*. Gunakan emoji secukupnya. Jangan gunakan heading 1 (#), maksimal heading 2 (##) atau 3 (###).
         `;
-        const result = await model.generateContent(prompt);
+        const result = await withGeminiRetry(() => model.generateContent(prompt));
         aiReport = result.response.text();
       } catch (e) {
         console.error("AI Analytics Error:", e);
@@ -473,7 +476,7 @@ export async function toggleExamPublish(id: string, is_published: boolean) {
   
   if (is_published && exam && exam.class) {
     const { createNotificationsForUsers } = await import("./notification");
-    const studentIds = exam.class.enrollments.map(e => e.student_id);
+    const studentIds = exam.class.enrollments.filter(e => e.status === "APPROVED").map(e => e.student_id);
     
     if (studentIds.length > 0) {
       await createNotificationsForUsers(

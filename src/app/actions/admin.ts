@@ -8,15 +8,10 @@ import { saveUploadedFile, saveBase64File } from "@/lib/upload";
 // Basic authorization check
 async function checkAdminAuth() {
   const session = await getSession();
-  console.log("checkAdminAuth() -> session:", session);
-  if (!session) {
-    console.log("checkAdminAuth() -> No session, redirecting");
+  if (!session || session.user?.role !== "ADMIN") {
     redirect("/?login=true");
   }
-  if (session.user?.role !== "ADMIN") {
-    console.log("checkAdminAuth() -> Role mismatch, redirecting. Expected ADMIN, got:", session.user?.role);
-    redirect("/?login=true");
-  }
+  return session;
 }
 
 export async function getDashboardStats() {
@@ -43,7 +38,8 @@ export async function getUsers() {
 }
 
 export async function deleteUser(id: string) {
-  await checkAdminAuth();
+  const session = await checkAdminAuth();
+  if (session.user.id === id) return { error: "Anda tidak bisa menghapus akun Anda sendiri." };
   await prisma.user.delete({ where: { id } });
   return { success: true };
 }
@@ -357,7 +353,7 @@ export async function toggleAdminExamPublish(id: string, is_published: boolean) 
 
   if (is_published) {
     const { createNotificationsForUsers } = await import("./notification");
-    const studentIds = exam.class.enrollments.map(e => e.student_id);
+    const studentIds = exam.class.enrollments.filter(e => e.status === "APPROVED").map(e => e.student_id);
     
     if (studentIds.length > 0) {
       await createNotificationsForUsers(
@@ -443,10 +439,7 @@ export async function getEligibleStudents(examId: string) {
 }
 
 export async function assignExamToStudent(examId: string, studentId: string) {
-  const session = await checkAdminAuth();
-  // Return early if session is voided. Although checkAdminAuth redirects, just to be safe.
-  
-  const currentSession = await getSession();
+  const currentSession = await checkAdminAuth();
   
   try {
     await prisma.examAssignment.create({
@@ -468,8 +461,7 @@ export async function assignExamToStudent(examId: string, studentId: string) {
 }
 
 export async function assignAllEligibleStudents(examId: string) {
-  const session = await getSession();
-  await checkAdminAuth();
+  const session = await checkAdminAuth();
 
   const eligibleStudents = await getEligibleStudents(examId);
   const toAssign = eligibleStudents.filter(s => s.attendanceRate >= 75 && !s.isAssigned);

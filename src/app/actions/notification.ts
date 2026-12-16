@@ -32,8 +32,9 @@ export async function markNotificationAsRead(id: string) {
   const session = await getSession();
   if (!session) return { error: "Not authorized" };
 
-  await prisma.notification.update({
-    where: { id },
+  // Hanya boleh menandai notifikasi milik sendiri
+  await prisma.notification.updateMany({
+    where: { id, user_id: session.user.id },
     data: { is_read: true },
   });
 

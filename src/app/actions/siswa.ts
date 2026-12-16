@@ -2,7 +2,8 @@
 
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { AdaptEdAI } from "@/lib/aiEvaluator";
+import { AdaptEdAI, GEMINI_MODEL, withGeminiRetry } from "@/lib/aiEvaluator";
+import { ACTIVE_ENROLLMENT, getUserFullName } from "@/lib/access";
 import { redirect } from "next/navigation";
 import { saveUploadedFile, saveBase64File } from "@/lib/upload";
 import fs from "fs/promises";
@@ -20,6 +21,39 @@ async function checkSiswaAuth() {
   return session;
 }
 
+/** Siswa boleh mengerjakan: kuis yang terbit di kelas aktifnya, atau ujian akhir yang di-assign ke dia. */
+async function canStudentTakeExam(studentId: string, exam: { id: string; class_id: string; is_final: boolean; is_published: boolean }) {
+  if (exam.is_final) {
+    const assignment = await prisma.examAssignment.findFirst({ where: { exam_id: exam.id, student_id: studentId }, select: { id: true } });
+    return !!assignment;
+  }
+  if (!exam.is_published) return false;
+  const enrolled = await prisma.enrollment.findFirst({
+    where: { class_id: exam.class_id, student_id: studentId, status: ACTIVE_ENROLLMENT },
+    select: { id: true },
+  });
+  return !!enrolled;
+}
+
+/** Jalankan tugas async dengan batas paralel, agar tidak membanjiri kuota Gemini. */
+async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/** Jam lokal (WIB) dari sebuah tanggal, karena server Vercel berjalan di UTC. */
+function hourInJakarta(d: Date): number {
+  return Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Asia/Jakarta" }).format(d)) % 24;
+}
+
 // --- STUDENT CLASSES ---
 
 export async function getStudentClasses() {
@@ -27,7 +61,7 @@ export async function getStudentClasses() {
   
   // Find all classes the student is enrolled in
   const enrollments = await prisma.enrollment.findMany({
-    where: { student_id: session.user.id },
+    where: { student_id: session.user.id, status: ACTIVE_ENROLLMENT },
     include: {
       class: {
         include: {
@@ -44,6 +78,7 @@ export async function getStudentClasses() {
 export async function getDashboardStats() {
   const session = await checkSiswaAuth();
   const userId = session.user.id;
+  const fullName = await getUserFullName(userId, session.user.username);
 
   // 1. Modul Lulus
   const completedModules = await prisma.learningProgress.count({
@@ -60,7 +95,7 @@ export async function getDashboardStats() {
 
   // 3. Active Class details
   const activeEnrollment = await prisma.enrollment.findFirst({
-    where: { student_id: userId },
+    where: { student_id: userId, status: ACTIVE_ENROLLMENT },
     include: { class: true },
     orderBy: { created_at: 'desc' }
   });
@@ -97,9 +132,16 @@ export async function getDashboardStats() {
 
   const masteryPercentage = totalAttempts > 0 ? Math.round(totalScoreSum / totalAttempts) : 0;
 
-  let weakType = "SPEAKING"; // fallback
-  let lowestAvg = Infinity;
-  
+  // Kelompokkan tipe soal ke 4 skill. Pilihan ganda dihitung sebagai Reading (pemahaman).
+  const skillOf = (t: string) => (t === "MULTIPLE_CHOICE" ? "READING" : t);
+  const skillTotals: Record<string, { totalScore: number; count: number }> = {};
+  for (const [t, data] of Object.entries(scoresByType)) {
+    const k = skillOf(t);
+    if (!skillTotals[k]) skillTotals[k] = { totalScore: 0, count: 0 };
+    skillTotals[k].totalScore += data.totalScore;
+    skillTotals[k].count += data.count;
+  }
+
   const masteryLevels = {
     SPEAKING: 0,
     LISTENING: 0,
@@ -107,18 +149,14 @@ export async function getDashboardStats() {
     WRITING: 0
   };
 
-  for (const [t, data] of Object.entries(scoresByType)) {
-    const avg = Math.round((data.totalScore / data.count) * 10); // scale to 100% since max score is 10
-    
-    // WRITING includes ESSAY
-    if (t === "SPEAKING") masteryLevels.SPEAKING = avg;
-    if (t === "LISTENING") masteryLevels.LISTENING = avg;
-    if (t === "READING" || t === "MULTIPLE_CHOICE") masteryLevels.READING = avg; // Approximation
-    if (t === "ESSAY") masteryLevels.WRITING = avg;
-
+  let weakType = "SPEAKING"; // fallback
+  let lowestAvg = Infinity;
+  for (const [k, data] of Object.entries(skillTotals)) {
+    const avg = Math.round((data.totalScore / data.count) * 10); // skor per soal maks 10 -> persen
+    if (k in masteryLevels) masteryLevels[k as keyof typeof masteryLevels] = avg;
     if (avg < lowestAvg) {
       lowestAvg = avg;
-      weakType = t;
+      weakType = k;
     }
   }
 
@@ -145,7 +183,7 @@ export async function getDashboardStats() {
       include: {
         question: true
       },
-      orderBy: { id: 'desc' },
+      orderBy: { created_at: 'desc' },
       take: 3
     });
 
@@ -161,13 +199,13 @@ export async function getDashboardStats() {
       });
     }
 
-      const geminiApiKey = process.env.GEMINI_API_KEY;
+    const geminiApiKey = process.env.GEMINI_API_KEY;
     if (geminiApiKey) {
       try {
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+        const genAI = new GoogleGenerativeAI(geminiApiKey);
+        const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
         const prompt = `
-          Kamu adalah teman belajar dan asisten AI bahasa Korea untuk siswa bernama ${session.user.username}.
+          Kamu adalah teman belajar dan asisten AI bahasa Korea untuk siswa bernama ${fullName}.
           Berikut adalah performa terkininya:
           - Nilai Rata-rata Kuis: ${masteryPercentage}%
           - Kehadiran (Absensi): ${attendanceRate}% (dari ${totalAttendances} sesi)
@@ -180,7 +218,7 @@ export async function getDashboardStats() {
           2. Selipkan tips singkat dan fleksibel untuk mengatasi kelemahannya di ${weakPointName}. Jika ada Analisis Kesalahan Terbaru, berikan feedback spesifik kenapa jawaban siswa salah dan apa konteks materi yang benar dari soal tersebut.
           3. Gunakan bahasa Indonesia santai (aku/kamu, boleh pakai singkatan wajar) dan sertakan 1-2 emoji biar hidup! Jangan terlihat seperti robot.
         `;
-        const result = await model.generateContent(prompt);
+        const result = await withGeminiRetry(() => model.generateContent(prompt));
         mlRecommendation = result.response.text().trim();
       } catch (e) {
         console.error("Gemini Recommendation Error:", e);
@@ -193,7 +231,7 @@ export async function getDashboardStats() {
   }
 
   return {
-    nama_lengkap: session.user.nama_lengkap,
+    nama_lengkap: fullName,
     completedModules,
     durationMinutes,
     activeClass: activeEnrollment?.class,
@@ -210,7 +248,7 @@ export async function getAvailableQuizzes() {
   const session = await checkSiswaAuth();
   
   const enrollments = await prisma.enrollment.findMany({
-    where: { student_id: session.user.id },
+    where: { student_id: session.user.id, status: ACTIVE_ENROLLMENT },
     select: { class_id: true }
   });
 
@@ -291,17 +329,8 @@ export async function getExamToTake(id: string) {
     }
   });
 
-  // Check if it's assigned to this student (for final exams)
-  let isAssigned = false;
-  if (exam?.is_final) {
-    const assignment = await prisma.examAssignment.findFirst({
-      where: { exam_id: id, student_id: session.user.id }
-    });
-    isAssigned = !!assignment;
-  }
-
-  // Basic security check: must be published OR explicitly assigned
-  if (!exam || (!exam.is_published && !isAssigned)) return null;
+  // Hanya boleh dibuka jika kuis terbit di kelas aktif siswa, atau ujian akhir yang di-assign
+  if (!exam || !(await canStudentTakeExam(session.user.id, exam))) return null;
   return exam;
 }
 
@@ -312,26 +341,36 @@ export async function submitExam(formData: FormData) {
   const answersJsonString = formData.get("answers_json") as string;
   if (!examId || !answersJsonString) return { error: "Data tidak lengkap." };
 
-  const answersData: Record<string, { student_answer: string, time_spent_seconds: number, has_audio?: boolean }> = JSON.parse(answersJsonString);
-
-  // Fetch actual questions with answer_key to grade
-  const questions = await prisma.question.findMany({
-    where: { exam_id: examId }
-  });
+  let answersData: Record<string, { student_answer: string, time_spent_seconds: number, has_audio?: boolean }>;
+  try {
+    answersData = JSON.parse(answersJsonString);
+  } catch {
+    return { error: "Format jawaban tidak valid." };
+  }
 
   const exam = await prisma.exam.findUnique({ 
     where: { id: examId },
     include: { class: true }
+  });
+  if (!exam || !(await canStudentTakeExam(session.user.id, exam))) {
+    return { error: "Kuis/ujian ini tidak tersedia untuk akun Anda." };
+  }
+
+  // Fetch actual questions with answer_key to grade
+  const questions = await prisma.question.findMany({
+    where: { exam_id: examId },
+    orderBy: { created_at: "asc" }
   });
 
   let totalScore = 0;
   let autoGradedQuestions = 0;
   const pendingTranscriptions: { question_id: string, answer_key: string | null, audio_url: string, audioB64?: string | null }[] = [];
 
-  const questionAttemptData = await Promise.all(questions.map(async (q) => {
+  // Dinilai maksimal 2 soal sekaligus agar tidak kena limit kuota Gemini (429)
+  const questionAttemptData = await mapWithConcurrency(questions, 2, async (q) => {
     const data = answersData[q.id] || { student_answer: "", time_spent_seconds: 0, has_audio: false };
-    const studentAnswer = data.student_answer;
-    const timeSpent = data.time_spent_seconds;
+    const studentAnswer = String(data.student_answer ?? "");
+    const timeSpent = Math.max(0, Math.floor(Number(data.time_spent_seconds) || 0));
     let score = 0;
     let ai_feedback = null;
     
@@ -431,7 +470,7 @@ export async function submitExam(formData: FormData) {
       score: score,
       ai_feedback: ai_feedback
     };
-  }));
+  });
 
   // Calculate percentage based only on auto-graded questions if there are any
   const maxScore = autoGradedQuestions > 0 ? autoGradedQuestions * 10 : questions.length * 10;
@@ -499,13 +538,18 @@ export async function submitExam(formData: FormData) {
     if (currentClass) {
       // 1. Next Level Auto-Enrollment
       const nextLevel = currentClass.level + 1;
-      const nextClass = await prisma.class.findFirst({ where: { level: nextLevel } });
+      const nextClass = await prisma.class.findFirst({
+        where: { level: nextLevel, type: currentClass.type },
+        orderBy: { created_at: "desc" }
+      }) || await prisma.class.findFirst({ where: { level: nextLevel }, orderBy: { created_at: "desc" } });
       if (nextClass) {
         try {
           await prisma.enrollment.create({
             data: { student_id: session.user.id, class_id: nextClass.id, status: "PENDING" }
           });
-        } catch(e) {}
+        } catch {
+          // sudah terdaftar di kelas level berikutnya
+        }
       }
 
       // 2. Generate Pending Certificate (Available H+3)
@@ -513,14 +557,20 @@ export async function submitExam(formData: FormData) {
       availableAt.setDate(availableAt.getDate() + 3); // H+3
 
       try {
-        await prisma.certificate.create({
-          data: {
-            student_id: session.user.id,
-            class_id: currentClass.id,
-            status: "PENDING",
-            available_at: availableAt,
-          }
+        // Jangan buat sertifikat ganda bila siswa mengulang ujian akhir
+        const existingCert = await prisma.certificate.findFirst({
+          where: { student_id: session.user.id, class_id: currentClass.id }
         });
+        if (!existingCert) {
+          await prisma.certificate.create({
+            data: {
+              student_id: session.user.id,
+              class_id: currentClass.id,
+              status: "PENDING",
+              available_at: availableAt,
+            }
+          });
+        }
       } catch (e) {
         console.error("Failed to generate certificate:", e);
       }
@@ -614,7 +664,7 @@ export async function getStudentAnalytics() {
     let night = 0; // 0-5
 
     activities.forEach(act => {
-      const hour = new Date(act.created_at).getHours();
+      const hour = hourInJakarta(new Date(act.created_at));
       if (hour >= 5 && hour < 12) morning++;
       else if (hour >= 12 && hour < 18) afternoon++;
       else if (hour >= 18 && hour <= 23) evening++;
@@ -684,9 +734,9 @@ export async function getStudentAnalytics() {
     if (geminiApiKey) {
       try {
         const genAI = new GoogleGenerativeAI(geminiApiKey);
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-pro" });
+        const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
         const prompt = `
-          Kamu adalah AI Penasihat Akademik (Mentor) Namsan Korean Course untuk siswa bernama ${session.user.nama_lengkap}.
+          Kamu adalah AI Penasihat Akademik (Mentor) Namsan Korean Course untuk siswa bernama ${await getUserFullName(session.user.id, session.user.username)}.
           Tugasmu adalah menganalisis data belajarnya dan menyajikan laporan akademik dalam format Markdown yang indah, rapi, dan mudah dibaca.
           
           Data Siswa:
@@ -703,7 +753,7 @@ export async function getStudentAnalytics() {
           
           Gunakan bahasa Indonesia yang profesional namun tetap asyik dan tidak kaku. Gunakan emoji secukupnya. Jangan gunakan heading 1 (#), maksimal heading 2 (##) atau 3 (###).
         `;
-        const result = await model.generateContent(prompt);
+        const result = await withGeminiRetry(() => model.generateContent(prompt));
         aiReport = result.response.text();
       } catch (e) {
         console.error("AI Analytics Error:", e);
@@ -733,6 +783,13 @@ async function processAudioTranscriptionBackground(
 
     try {
       let base64Audio = "";
+      // Safari/iPhone merekam audio/mp4, Chrome audio/webm -> kirim mime yang sesuai ke Gemini
+      let audioMime = "audio/webm";
+      const mimeMatch = pending.audioB64?.match(/^data:([^;]+);/);
+      if (mimeMatch) audioMime = mimeMatch[1];
+      else if (pending.audio_url.endsWith(".mp4") || pending.audio_url.endsWith(".m4a")) audioMime = "audio/mp4";
+      else if (pending.audio_url.endsWith(".wav")) audioMime = "audio/wav";
+      else if (pending.audio_url.endsWith(".mp3")) audioMime = "audio/mpeg";
 
       if (pending.audioB64) {
         // Extract raw base64 if it has data URI prefix
@@ -775,17 +832,17 @@ async function processAudioTranscriptionBackground(
       if (geminiApiKey) {
         try {
           const genAI = new GoogleGenerativeAI(geminiApiKey);
-          const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
+          const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
           
-          const result = await model.generateContent([
+          const result = await withGeminiRetry(() => model.generateContent([
             {
               inlineData: {
                 data: base64Audio,
-                mimeType: "audio/webm" 
+                mimeType: audioMime
               }
             },
             { text: "Tolong transkripsi audio ini secara akurat. Jika audio TIDAK mengandung bahasa Korea atau bukan bahasa Korea sama sekali, kembalikan HANYA teks: '[BUKAN_KOREA]'. Jika bahasa Korea, hanya berikan teks hasil transkripsinya saja dalam Hangeul, tanpa tambahan kata-kata lain dan tanpa menerjemahkan." }
-          ]);
+          ]));
           
           const text = result.response.text();
           if (text) {

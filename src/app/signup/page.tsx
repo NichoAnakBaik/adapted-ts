@@ -82,20 +82,6 @@ export default function SignupPage() {
                 placeholder="********"
               />
             </div>
-            <div>
-              <label className="block text-sm font-medium text-namsan-text mb-1">
-                Pilih Role
-              </label>
-              <select
-                name="role"
-                required
-                className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-namsan-primary bg-white"
-              >
-                <option value="ADMIN">Admin</option>
-                <option value="PENGAJAR">Pengajar</option>
-                <option value="SISWA">Siswa</option>
-              </select>
-            </div>
             
             {error && <p className="text-namsan-red text-sm text-center">{error}</p>}
             {success && <p className="text-green-600 text-sm text-center font-medium">{success}</p>}
