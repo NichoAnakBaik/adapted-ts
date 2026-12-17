@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { AdaptEdAI, GEMINI_MODEL, withGeminiRetry, isRateLimitError } from "@/lib/aiEvaluator";
 import { ACTIVE_ENROLLMENT, getUserFullName } from "@/lib/access";
-import { isDemoGuest, gradeTextLocally, demoRecommendation, demoAnalyticsReport, DEMO_GEMINI_MODEL, DEMO_SPEAKING_LIMIT, DEMO_BOOTH_INVITE } from "@/lib/demo";
+import { isDemoGuest, gradeTextLocally, gradeSpeakingLocally, demoRecommendation, demoAnalyticsReport, DEMO_GEMINI_MODEL, DEMO_SPEAKING_LIMIT, DEMO_BOOTH_INVITE } from "@/lib/demo";
 import { redirect } from "next/navigation";
 import { saveUploadedFile, saveBase64File } from "@/lib/upload";
 import fs from "fs/promises";
@@ -345,7 +345,7 @@ export async function submitExam(formData: FormData) {
   const answersJsonString = formData.get("answers_json") as string;
   if (!examId || !answersJsonString) return { error: "Data tidak lengkap." };
 
-  let answersData: Record<string, { student_answer: string, time_spent_seconds: number, has_audio?: boolean }>;
+  let answersData: Record<string, { student_answer: string, time_spent_seconds: number, has_audio?: boolean, browser_transcript?: string }>;
   try {
     answersData = JSON.parse(answersJsonString);
   } catch {
@@ -512,6 +512,13 @@ export async function submitExam(formData: FormData) {
         results.set(p.q.id, { score: 0, transcript: "[Transkripsi gagal]", ai_feedback: "AI Error: Rekaman suara tidak terkirim. Coba rekam ulang ya." });
         return;
       }
+      // Transkrip dari pengenal suara browser (Chrome/Edge/Safari), dipakai tanpa Gemini di mode demo
+      const browserText = String(p.data.browser_transcript || "").trim().slice(0, 500);
+      if (isDemo && browserText) {
+        const r = gradeSpeakingLocally(p.q, browserText, `Mode Demo Cepat: dinilai dari pengenal suara browser. ${DEMO_BOOTH_INVITE}`);
+        results.set(p.q.id, { score: r.skor, transcript: r.transcript, ai_feedback: r.feedback });
+        return;
+      }
       const b64Index = p.audioB64.indexOf(";base64,");
       const raw = b64Index !== -1 ? p.audioB64.substring(b64Index + 8) : p.audioB64;
       const mime = p.audioB64.match(/^data:([^;]+);/)?.[1]?.split(";")[0];
@@ -539,6 +546,14 @@ export async function submitExam(formData: FormData) {
       } catch (err: any) {
         console.error("Penilaian speaking gagal:", err);
         const busy = isRateLimitError(err);
+        // AI gagal/sibuk tapi browser sempat menangkap ucapan -> tetap beri nilai & feedback
+        if (browserText) {
+          const r = gradeSpeakingLocally(p.q, browserText, busy
+            ? "AI sedang sibuk, jadi penilaian memakai pengenal suara browser."
+            : "AI sedang bermasalah, jadi penilaian memakai pengenal suara browser.");
+          results.set(p.q.id, { score: r.skor, transcript: r.transcript, ai_feedback: r.feedback });
+          return;
+        }
         const msg = String(err?.message || err || "");
         // Alasan singkat supaya penyebab gagal bisa diketahui tanpa membuka log server
         const reason = /API key|API_KEY|PERMISSION_DENIED|403/i.test(msg) ? "API key Gemini tidak valid / tidak punya akses"

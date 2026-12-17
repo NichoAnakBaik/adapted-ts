@@ -94,3 +94,37 @@ AdaptEd mencatat nilai, durasi, dan jam belajarmu untuk menemukan pola belajar y
 
 _⚡ Mode Demo Cepat: laporan ini disusun otomatis. Di versi lengkap, AI menulis laporan akademik personal untukmu. ${DEMO_BOOTH_INVITE}_`;
 }
+
+/**
+ * Penilaian Speaking tanpa Gemini: memakai transkrip dari pengenal suara bawaan browser (Web Speech API, ko-KR),
+ * lalu dibandingkan dengan kalimat kunci.
+ */
+export function gradeSpeakingLocally(
+  q: { answer_key: string | null },
+  browserTranscript: string,
+  reasonNote: string
+): { skor: number; feedback: string; transcript: string } {
+  const heard = (browserTranscript || "").trim();
+  const transcript = `[Transkrip Browser] ${heard || "-"}`;
+  const note = `\n\n🎤 ${reasonNote}`;
+  if (!heard || !hasHangul(heard)) {
+    return { skor: 0, transcript, feedback: "Suaramu belum terdengar sebagai bahasa Korea. Coba rekam ulang di tempat yang lebih tenang dan ucapkan kalimatnya dengan jelas ya." + note };
+  }
+  const alternatives = (q.answer_key || "").replace(/^contoh\s*:\s*/i, "").split("/").map((s) => s.trim()).filter(Boolean);
+  const target = (alternatives[0] || "").replace(/[.。]+$/, "");
+  const a = normalize(heard);
+  const best = alternatives.length
+    ? Math.max(...alternatives.map((alt) => {
+        const b = normalize(alt);
+        if (!b) return 0;
+        if (a === b) return 1;
+        return stringSimilarity.compareTwoStrings(a, b);
+      }))
+    : 0.7;
+  const skor = best >= 0.85 ? 10 : Math.max(1, Math.min(10, Math.round(best * 10)));
+  let feedback: string;
+  if (skor >= 8) feedback = `🎤 Pelafalanmu jelas! Kalimat yang terdengar: "${heard}". Mantap, 잘했어요!`;
+  else if (skor >= 5) feedback = `🎤 Sebagian besar sudah terdengar benar ("${heard}"). Coba ucapkan lebih pelan dan jelas per suku kata: ${target}.`;
+  else feedback = `🎤 Yang terdengar: "${heard}". Masih cukup berbeda dari kalimat targetnya (${target}). Dengarkan contoh, lalu ulangi kata per kata ya!`;
+  return { skor, transcript, feedback: feedback + note };
+}

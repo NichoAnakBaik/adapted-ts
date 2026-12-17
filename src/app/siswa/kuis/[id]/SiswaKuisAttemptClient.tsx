@@ -110,6 +110,12 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
   const [audioDurations, setAudioDurations] = useState<Record<string, number>>({});
   const [recordNotice, setRecordNotice] = useState("");
   const recordStartRef = useRef(0);
+  // Pengenal suara bawaan browser (ko-KR): transkrip langsung saat merekam
+  const recognitionRef = useRef<any>(null);
+  const liveTextRef = useRef("");
+  const [liveTranscript, setLiveTranscript] = useState("");
+  const speechTextsRef = useRef<Record<string, string>>({});
+  const [speechTexts, setSpeechTexts] = useState<Record<string, string>>({});
 
   // Penghitung detik selama merekam + berhenti otomatis di batas maksimal
   useEffect(() => {
@@ -188,6 +194,7 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
 
       const qId = exam.questions[currentQIndex].id;
       mediaRecorder.onstop = async () => {
+        try { recognitionRef.current?.stop(); } catch { /* sudah berhenti */ }
         // Safely stop tracks after the recorder has fully stopped processing
         stream.getTracks().forEach(track => track.stop());
         const elapsed = (Date.now() - recordStartRef.current) / 1000;
@@ -213,6 +220,43 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
         setAnswers(prev => ({ ...prev, [qId]: "Recorded Audio" }));
         if (elapsed >= MAX_RECORD_SECONDS) setRecordNotice(`Rekaman otomatis berhenti di ${MAX_RECORD_SECONDS} detik.`);
       };
+
+      // Mulai pengenal suara browser (Chrome/Edge/Safari). Tidak semua browser mendukung; rekaman tetap jalan.
+      liveTextRef.current = "";
+      setLiveTranscript("");
+      speechTextsRef.current = { ...speechTextsRef.current, [qId]: "" };
+      setSpeechTexts(prev => ({ ...prev, [qId]: "" }));
+      const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (SR) {
+        try {
+          const rec = new SR();
+          rec.lang = "ko-KR";
+          rec.continuous = true;
+          rec.interimResults = true;
+          let finalText = "";
+          rec.onresult = (e: any) => {
+            let interim = "";
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+              const r = e.results[i];
+              if (r.isFinal) finalText += r[0].transcript + " ";
+              else interim += r[0].transcript;
+            }
+            const full = (finalText + interim).trim();
+            liveTextRef.current = full;
+            setLiveTranscript(full);
+          };
+          rec.onerror = () => {};
+          rec.onend = () => {
+            const text = liveTextRef.current.trim();
+            speechTextsRef.current = { ...speechTextsRef.current, [qId]: text };
+            setSpeechTexts(prev => ({ ...prev, [qId]: text }));
+          };
+          rec.start();
+          recognitionRef.current = rec;
+        } catch {
+          recognitionRef.current = null;
+        }
+      }
 
       // Start with timeslice to ensure proper file headers and duration metadata
       mediaRecorder.start(250);
@@ -262,6 +306,8 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
       
       if (audioBlobsRef.current[q.id]) {
         answersData[q.id].has_audio = true;
+        const heard = speechTextsRef.current[q.id] || "";
+        if (heard) answersData[q.id].browser_transcript = heard;
       }
     });
 
@@ -501,6 +547,12 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
                     <div className="mt-3 h-2 w-56 rounded-full bg-red-100 overflow-hidden">
                       <div className="h-full bg-red-500 transition-all duration-200" style={{ width: `${Math.min(100, (recordSeconds / MAX_RECORD_SECONDS) * 100)}%` }} />
                     </div>
+                    {liveTranscript && (
+                      <p className="mt-3 text-base text-gray-700 bg-white/80 rounded-xl px-4 py-2 border border-green-100 max-w-sm">
+                        <span className="text-xs font-bold text-green-700 block">Terdengar:</span>
+                        <span lang="ko">{liveTranscript}</span>
+                      </p>
+                    )}
                   </div>
                 )}
                 <p className="text-sm text-green-700 mb-6 max-w-sm mx-auto">
@@ -536,6 +588,9 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
                   <audio key={audioUrls[currentQ.id] || "new"} controls src={audioUrls[currentQ.id] || ""} className="w-full h-10 outline-none" />
                   {audioBlobs[currentQ.id] && (
                     <p className="text-xs text-gray-400 mt-1">Ukuran file: {Math.round(audioBlobs[currentQ.id].size / 1024)} KB</p>
+                  )}
+                  {speechTexts[currentQ.id] && (
+                    <p className="text-sm text-gray-700 mt-2"><span className="font-bold text-green-700">Terdengar:</span> <span lang="ko">{speechTexts[currentQ.id]}</span></p>
                   )}
                 </div>
               )}
