@@ -289,7 +289,12 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
         setResult({ score: res.score });
       }
     } catch (err: any) {
-      setError(err.message || "Gagal mengumpulkan kuis. Pastikan server aktif dan ukuran file tidak terlalu besar.");
+      const msg = String(err?.message || "");
+      setError(
+        /unexpected response|Failed to fetch|NetworkError|network/i.test(msg)
+          ? "Server terlalu lama merespons atau koneksi terputus, jadi jawabanmu belum tersimpan. Tunggu sebentar lalu tekan Kumpulkan lagi ya."
+          : msg || "Gagal mengumpulkan kuis. Pastikan server aktif dan ukuran file tidak terlalu besar."
+      );
       setIsSubmitting(false);
     }
   };

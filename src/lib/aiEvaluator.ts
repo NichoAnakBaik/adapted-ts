@@ -73,12 +73,17 @@ const STYLE_RULES = `
       - Singkat: 2-4 kalimat per soal.
       - Akhiri dengan 1 kalimat rekomendasi materi yang perlu di-review.`;
 
+/** Batas waktu default satu panggilan Gemini, supaya server tidak tergantung sampai dimatikan Vercel. */
+export const GEMINI_TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 20000;
+
 export class AdaptEdAI {
+  private timeoutMs = GEMINI_TIMEOUT_MS;
   private llmModel: any;
   private visionModel: any;
   private jsonModel: any;
 
-  constructor(geminiApiKey?: string, modelName: string = GEMINI_MODEL) {
+  constructor(geminiApiKey?: string, modelName: string = GEMINI_MODEL, timeoutMs: number = GEMINI_TIMEOUT_MS) {
+    this.timeoutMs = timeoutMs;
     if (geminiApiKey) {
       const genAI = new GoogleGenerativeAI(geminiApiKey);
       // Menggunakan gemini-flash-latest karena model terbaru mendukung multimodal
@@ -158,7 +163,7 @@ export class AdaptEdAI {
         });
       }
 
-      result = await withGeminiRetry<any>(() => (this.jsonModel || this.llmModel).generateContent(contentParts));
+      result = await withGeminiRetry<any>(() => (this.jsonModel || this.llmModel).generateContent(contentParts, { timeout: this.timeoutMs }), 1);
       const response = await result.response;
       let text = response.text().trim();
       
@@ -255,7 +260,7 @@ export class AdaptEdAI {
       Pastikan setiap id soal di atas muncul tepat satu kali.
     `;
 
-    const result = await withGeminiRetry<any>(() => this.jsonModel.generateContent([{ text: prompt }, ...media]));
+    const result = await withGeminiRetry<any>(() => this.jsonModel.generateContent([{ text: prompt }, ...media], { timeout: this.timeoutMs }), 1);
     const parsed = parseJsonLoose(result.response.text());
     const arr: any[] = Array.isArray(parsed) ? parsed : parsed?.hasil;
     if (!Array.isArray(arr)) throw new Error("Balasan AI tidak berisi daftar hasil.");
@@ -272,7 +277,8 @@ export class AdaptEdAI {
   async evaluateSpeakingAudio(
     questionData: any,
     audioBase64: string,
-    mimeType?: string
+    mimeType?: string,
+    retries = 1
   ): Promise<{ skor: number; feedback: string; transcript: string }> {
     if (!this.jsonModel) throw new Error("API Key LLM tidak dikonfigurasi.");
     const prompt = `
@@ -293,7 +299,8 @@ export class AdaptEdAI {
       this.jsonModel.generateContent([
         { inlineData: { data: audioBase64, mimeType: mimeType || guessMimeFromBase64(audioBase64, "audio/webm") } },
         { text: prompt },
-      ])
+      ], { timeout: this.timeoutMs }),
+      retries
     );
     const parsed = parseJsonLoose(result.response.text());
     const transcript = String(parsed?.transcript || "").trim();
