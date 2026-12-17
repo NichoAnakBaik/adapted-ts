@@ -20,7 +20,6 @@
  */
 import { PrismaClient, QuestionType, AttendanceStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
-import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -117,10 +116,19 @@ async function uploadFile(buf: Buffer, name: string, contentType: string): Promi
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const bucketPath = `demo/${name}`;
   if (url && key) {
-    const supabase = createClient(url, key);
-    const { error } = await supabase.storage.from("uploads").upload(bucketPath, buf, { contentType, upsert: true });
-    if (!error) return supabase.storage.from("uploads").getPublicUrl(bucketPath).data.publicUrl;
-    if (!supabaseWarned) console.warn("  ! Upload Supabase gagal:", error.message);
+    // Langsung ke REST API Storage (tanpa supabase-js, supaya jalan di Node 18/20/22)
+    const base = url.replace(/\/+$/, "");
+    try {
+      const res = await fetch(`${base}/storage/v1/object/uploads/${bucketPath}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": contentType, "x-upsert": "true" },
+        body: new Uint8Array(buf),
+      });
+      if (res.ok) return `${base}/storage/v1/object/public/uploads/${bucketPath}`;
+      if (!supabaseWarned) console.warn(`  ! Upload Supabase gagal (${res.status}):`, (await res.text()).slice(0, 200));
+    } catch (e: any) {
+      if (!supabaseWarned) console.warn("  ! Upload Supabase gagal:", e?.message || e);
+    }
   } else if (!supabaseWarned) {
     console.warn("  ! Env Supabase tidak ditemukan.");
   }
