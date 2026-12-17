@@ -27,15 +27,15 @@ export function SiswaSidebar({ user, demoBooth = null }: { user: any; demoBooth?
   return (
     <aside className="w-64 bg-white border-r border-gray-200 flex flex-col h-screen shrink-0">
         {/* Logo */}
-      <div className="p-6 flex items-center gap-3">
+      <div className="p-6 flex items-center gap-3 shrink-0">
         <div className="w-8 h-8 bg-namsan-primary text-white font-bold flex items-center justify-center rounded-md">
           A
         </div>
         <span className="font-bold text-xl tracking-tight text-namsan-text">AdaptEd</span>
       </div>
 
-      {/* Menu Section */}
-      <div className="px-4 py-2">
+      {/* Menu Section: bisa di-scroll supaya profil & tombol Logout selalu terlihat di layar pendek */}
+      <div className="px-4 py-2 flex-1 min-h-0 overflow-y-auto">
         <p className="text-xs font-bold text-namsan-text-muted mb-4 px-2 uppercase tracking-wider">
           MENU SISWA
         </p>
