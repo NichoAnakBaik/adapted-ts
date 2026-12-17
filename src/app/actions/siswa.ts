@@ -528,12 +528,21 @@ export async function submitExam(formData: FormData) {
       } catch (err: any) {
         console.error("Penilaian speaking gagal:", err);
         const busy = isRateLimitError(err);
+        const msg = String(err?.message || err || "");
+        // Alasan singkat supaya penyebab gagal bisa diketahui tanpa membuka log server
+        const reason = /API key|API_KEY|PERMISSION_DENIED|403/i.test(msg) ? "API key Gemini tidak valid / tidak punya akses"
+          : /not found|404|is not supported for/i.test(msg) ? "model AI tidak tersedia untuk API key ini"
+          : /mime|unsupported|invalid argument|400/i.test(msg) ? "format audio tidak bisa dibaca AI"
+          : /blocked|SAFETY/i.test(msg) ? "respons AI diblokir filter keamanan"
+          : /JSON/i.test(msg) ? "balasan AI tidak sesuai format"
+          : /timeout|ETIMEDOUT|aborted|fetch failed/i.test(msg) ? "koneksi ke AI terputus"
+          : "kendala tidak dikenal";
         results.set(p.q.id, {
           score: 0,
           transcript: busy ? "[Gagal: Limit AI Tercapai]" : "[Transkripsi gagal]",
           ai_feedback: busy
             ? "Mohon maaf, sistem AI sedang penuh/sibuk. Tunggu sekitar 30 detik lalu kerjakan ulang kuis ini ya."
-            : "AI Error: Gagal memproses rekaman suara. Coba rekam ulang di tempat yang lebih tenang ya.",
+            : `AI Error: Gagal memproses rekaman suara (${reason}). Coba rekam ulang ya.`,
         });
       }
     });

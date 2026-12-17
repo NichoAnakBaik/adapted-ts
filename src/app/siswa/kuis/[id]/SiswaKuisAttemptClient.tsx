@@ -7,6 +7,43 @@ import { submitExam } from "@/app/actions/siswa";
 import { KoreanInput, KoreanTextarea } from "@/components/KoreanInput";
 import { AudioPlayer } from "@/components/AudioPlayer";
 
+const MAX_RECORD_SECONDS = 20;
+const MIN_RECORD_SECONDS = 1;
+
+const formatClock = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+
+/** Ubah rekaman (webm/mp4/ogg) jadi WAV 16 kHz mono: format yang pasti dibaca AI di semua browser. */
+async function convertToWav(blob: Blob, targetRate = 16000): Promise<{ wav: Blob; duration: number } | null> {
+  try {
+    const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!AC || typeof OfflineAudioContext === "undefined") return null;
+    const ctx = new AC();
+    const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+    ctx.close?.();
+    const length = Math.max(1, Math.ceil(decoded.duration * targetRate));
+    const offline = new OfflineAudioContext(1, length, targetRate);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offline.destination);
+    src.start();
+    const samples = (await offline.startRendering()).getChannelData(0);
+    const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+    const writeStr = (o: number, t: string) => { for (let i = 0; i < t.length; i++) view.setUint8(o + i, t.charCodeAt(i)); };
+    writeStr(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); writeStr(8, "WAVE");
+    writeStr(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, targetRate, true); view.setUint32(28, targetRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    writeStr(36, "data"); view.setUint32(40, samples.length * 2, true);
+    for (let i = 0; i < samples.length; i++) {
+      const v = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+    }
+    return { wav: new Blob([view], { type: "audio/wav" }), duration: decoded.duration };
+  } catch (e) {
+    console.warn("Konversi WAV gagal, memakai rekaman asli:", e);
+    return null;
+  }
+}
+
 export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exam: any; demoBooth?: string | null }) {
   const [currentQIndex, setCurrentQIndex] = useState(0);
   
@@ -68,6 +105,25 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
   // Speaking recording state
   const [isRecording, setIsRecording] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [isProcessingAudio, setIsProcessingAudio] = useState(false);
+  const [audioDurations, setAudioDurations] = useState<Record<string, number>>({});
+  const [recordNotice, setRecordNotice] = useState("");
+  const recordStartRef = useRef(0);
+
+  // Penghitung detik selama merekam + berhenti otomatis di batas maksimal
+  useEffect(() => {
+    if (!isRecording) return;
+    const t = setInterval(() => {
+      const sec = Math.floor((Date.now() - recordStartRef.current) / 1000);
+      setRecordSeconds(sec);
+      if (sec >= MAX_RECORD_SECONDS && mediaRecorderRef.current?.state === "recording") {
+        mediaRecorderRef.current.stop();
+        setIsRecording(false);
+      }
+    }, 200);
+    return () => clearInterval(t);
+  }, [isRecording]);
 
   // Use refs to avoid stale closures in the timer's auto-submit
   const answersRef = useRef(answers);
@@ -115,8 +171,12 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
 
   const startRecording = async () => {
     try {
+      setRecordNotice("");
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
+      const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(
+        (t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.(t)
+      );
+      const mediaRecorder = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
       const chunks: Blob[] = [];
 
@@ -126,24 +186,38 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
         }
       };
 
-      mediaRecorder.onstop = () => {
+      const qId = exam.questions[currentQIndex].id;
+      mediaRecorder.onstop = async () => {
+        // Safely stop tracks after the recorder has fully stopped processing
+        stream.getTracks().forEach(track => track.stop());
+        const elapsed = (Date.now() - recordStartRef.current) / 1000;
         const chunkType = chunks[0]?.type;
         const mimeType = chunkType || mediaRecorder.mimeType || 'audio/webm';
-        const audioBlob = new Blob(chunks, { type: mimeType });
-        const qId = exam.questions[currentQIndex].id;
-        
+        const rawBlob = new Blob(chunks, { type: mimeType });
+
+        if (elapsed < MIN_RECORD_SECONDS || rawBlob.size < 1000) {
+          setRecordNotice("Rekaman terlalu pendek. Tekan rekam lalu ucapkan kalimatnya, baru tekan berhenti ya.");
+          return;
+        }
+
+        setIsProcessingAudio(true);
+        const converted = await convertToWav(rawBlob);
+        const audioBlob = converted?.wav ?? rawBlob;
+        setIsProcessingAudio(false);
+
         setAudioBlobs(prev => ({ ...prev, [qId]: audioBlob }));
         setAudioUrls(prev => ({ ...prev, [qId]: URL.createObjectURL(audioBlob) }));
+        setAudioDurations(prev => ({ ...prev, [qId]: Math.round(converted?.duration ?? elapsed) }));
 
         // Auto-fill answer text to indicate recorded
         setAnswers(prev => ({ ...prev, [qId]: "Recorded Audio" }));
-        
-        // Safely stop tracks after the recorder has fully stopped processing
-        stream.getTracks().forEach(track => track.stop());
+        if (elapsed >= MAX_RECORD_SECONDS) setRecordNotice(`Rekaman otomatis berhenti di ${MAX_RECORD_SECONDS} detik.`);
       };
 
       // Start with timeslice to ensure proper file headers and duration metadata
       mediaRecorder.start(250);
+      recordStartRef.current = Date.now();
+      setRecordSeconds(0);
       setIsRecording(true);
     } catch (err) {
       setError("Gagal mengakses mikrofon. Pastikan Anda telah memberikan izin.");
@@ -412,17 +486,36 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
                 <p className="font-bold text-xl text-green-900 mb-2">
                   {isRecording ? "Sedang Merekam..." : "Perekam Suara AI"}
                 </p>
+                {isRecording && (
+                  <div className="mb-3 flex flex-col items-center" aria-live="polite">
+                    <div className="flex items-center gap-2 bg-white border border-red-200 rounded-full px-5 py-2 shadow-sm">
+                      <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
+                      <span className="font-mono text-2xl font-bold text-red-600 tabular-nums">{formatClock(recordSeconds)}</span>
+                      <span className="text-sm text-gray-400 font-semibold">/ {formatClock(MAX_RECORD_SECONDS)}</span>
+                    </div>
+                    <div className="mt-3 h-2 w-56 rounded-full bg-red-100 overflow-hidden">
+                      <div className="h-full bg-red-500 transition-all duration-200" style={{ width: `${Math.min(100, (recordSeconds / MAX_RECORD_SECONDS) * 100)}%` }} />
+                    </div>
+                  </div>
+                )}
                 <p className="text-sm text-green-700 mb-6 max-w-sm mx-auto">
-                  {isRecording ? "Berbicaralah dengan jelas. Tekan hentikan jika sudah selesai." : "Tekan tombol di bawah untuk mulai merekam pelafalan Anda."}
+                  {isRecording
+                    ? "Suaramu sedang direkam. Ucapkan kalimatnya dengan jelas, lalu tekan Hentikan."
+                    : isProcessingAudio
+                    ? "Menyiapkan rekaman…"
+                    : `Tekan tombol di bawah untuk mulai merekam (maksimal ${MAX_RECORD_SECONDS} detik).`}
                 </p>
+                {recordNotice && !isRecording && (
+                  <p className="text-sm font-semibold text-orange-600 mb-4 max-w-sm mx-auto" role="alert">{recordNotice}</p>
+                )}
                 
                 {isRecording ? (
                   <button onClick={stopRecording} className="bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-8 rounded-2xl flex items-center gap-3 transition-all duration-300 hover:shadow-lg hover:-translate-y-1 mx-auto">
                     <Square className="w-5 h-5 fill-current" /> Hentikan Rekaman
                   </button>
                 ) : (
-                  <button onClick={startRecording} className="bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-700 hover:to-emerald-600 text-white font-bold py-3 px-8 rounded-2xl flex items-center gap-3 transition-all duration-300 hover:shadow-lg hover:-translate-y-1 mx-auto">
-                    <Mic className="w-5 h-5" /> Mulai Rekam Sekarang
+                  <button onClick={startRecording} disabled={isProcessingAudio} className="disabled:opacity-50 bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-700 hover:to-emerald-600 text-white font-bold py-3 px-8 rounded-2xl flex items-center gap-3 transition-all duration-300 hover:shadow-lg hover:-translate-y-1 mx-auto">
+                    <Mic className="w-5 h-5" /> {audioBlobs[currentQ.id] ? "Rekam Ulang" : "Mulai Rekam Sekarang"}
                   </button>
                 )}
               </div>
@@ -431,7 +524,9 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
                 <div className="mt-8 p-5 bg-white rounded-2xl shadow-md w-full max-w-md border border-gray-100 relative z-10 animate-in zoom-in-95 duration-300">
                   <div className="flex items-center gap-2 mb-3">
                     <CheckCircle2 className="w-5 h-5 text-green-500" />
-                    <p className="text-sm font-bold text-gray-800">Rekaman Tersimpan</p>
+                    <p className="text-sm font-bold text-gray-800">
+                      Rekaman Tersimpan{audioDurations[currentQ.id] ? ` • ${audioDurations[currentQ.id]} detik` : ""}
+                    </p>
                   </div>
                   <audio key={audioUrls[currentQ.id] || "new"} controls src={audioUrls[currentQ.id] || ""} className="w-full h-10 outline-none" />
                   {audioBlobs[currentQ.id] && (
