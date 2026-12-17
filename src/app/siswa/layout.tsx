@@ -19,10 +19,11 @@ export default async function SiswaLayout({ children }: { children: React.ReactN
       topbar={<SiswaTopbar />}
     >
       {isDemoGuest(session.user.username) && (
-        <div className="mb-6 rounded-2xl border border-yellow-200 bg-yellow-50 px-5 py-4 text-sm text-gray-700">
-          <b className="text-gray-900">⚡ Mode Demo Cepat</b> — kamu sedang mencoba AdaptEd tanpa akun. Penilaian AI dibuat ringkas supaya cepat.
-          Mulai dari kuis <b>Coba Cepat</b>, lalu lihat dashboard-mu langsung berubah!
-          <div className="mt-2 font-bold text-gray-900">🎪 Mau coba versi lengkap dengan AI penuh? Datangi booth kami di {DEMO_BOOTH_LOCATION}!</div>
+        <div className="mb-4 sm:mb-6 rounded-2xl border border-yellow-200 bg-yellow-50 px-4 py-3 sm:px-5 sm:py-4 text-xs sm:text-sm text-gray-700">
+          <b className="text-gray-900">⚡ Mode Demo Cepat</b>
+          <span className="hidden sm:inline"> — kamu sedang mencoba AdaptEd tanpa akun. Penilaian AI dibuat ringkas supaya cepat. Mulai dari kuis <b>Coba Cepat</b>, lalu lihat dashboard-mu langsung berubah!</span>
+          <span className="sm:hidden"> · AI versi ringkas</span>
+          <div className="mt-1 sm:mt-2 font-bold text-gray-900">🎪 Versi lengkap? Datangi booth kami di {DEMO_BOOTH_LOCATION}!</div>
         </div>
       )}
       {children}

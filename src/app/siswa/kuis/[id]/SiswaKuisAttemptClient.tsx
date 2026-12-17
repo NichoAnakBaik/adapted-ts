@@ -438,12 +438,12 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
     <div className="max-w-4xl mx-auto space-y-6">
       {loadingOverlay}
       {/* Header */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-namsan-text mb-1">{exam.title}</h1>
+      <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-2xl font-bold text-namsan-text mb-1 leading-snug">{exam.title}</h1>
           <p className="text-namsan-text-muted text-sm">{exam.class.name}</p>
         </div>
-        <div className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold transition-colors ${
+        <div className={`shrink-0 flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl font-bold transition-colors ${
           timeLeft !== null && timeLeft <= 60 
             ? 'bg-red-50 text-red-600 animate-pulse' 
             : 'bg-orange-50 text-orange-600'
@@ -475,7 +475,7 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
       {/* Question Card with Animation */}
       <div 
         key={currentQ.id} // Re-render triggers animation
-        className="bg-white p-6 md:p-8 rounded-3xl shadow-sm border border-gray-100 animate-in slide-in-from-bottom-4 fade-in duration-500"
+        className="bg-white p-4 sm:p-6 md:p-8 rounded-3xl shadow-sm border border-gray-100 animate-in slide-in-from-bottom-4 fade-in duration-500"
       >
         <div className="mb-6">
           <span className={`inline-block px-4 py-1.5 rounded-full text-xs font-bold mb-4 uppercase tracking-wider shadow-sm ${
@@ -539,7 +539,7 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
               ))}
             </div>
           ) : currentQ.type === 'SPEAKING' ? (
-            <div className="p-8 bg-gradient-to-b from-green-50 to-white border border-green-100 rounded-3xl flex flex-col items-center text-center shadow-inner relative overflow-hidden">
+            <div className="p-5 sm:p-8 bg-gradient-to-b from-green-50 to-white border border-green-100 rounded-3xl flex flex-col items-center text-center shadow-inner relative overflow-hidden">
               {/* Decorative background circle */}
               {isRecording && (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">

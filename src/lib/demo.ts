@@ -76,7 +76,7 @@ export function gradeTextLocally(q: { answer_key: string | null }, studentAnswer
 /** Rekomendasi dashboard untuk akun tamu (tanpa memanggil AI). */
 export function demoRecommendation(masteryPercentage: number, weakPointName: string): string {
   const praise = masteryPercentage >= 80 ? "Keren banget, nilaimu sudah tinggi! 🔥" : masteryPercentage >= 60 ? "Lumayan banget untuk percobaan pertama! 👏" : "Awal yang bagus, semua orang mulai dari sini! 🌱";
-  return `${praise} Rata-rata nilaimu ${masteryPercentage}% dan skill yang paling perlu dilatih adalah **${weakPointName}**. Coba kerjakan lagi kuis *Coba Cepat* yang lain, lalu lihat bagaimana grafik mastery 4 skill kamu langsung berubah. 화이팅! 💪\n\n_⚡ Mode Demo Cepat: rekomendasi ini disusun otomatis. Di versi lengkap, AI membuat rekomendasi personal dari seluruh riwayat belajarmu. ${DEMO_BOOTH_INVITE}_`;
+  return `${praise} Rata-rata nilaimu ${masteryPercentage}% dan skill yang paling perlu dilatih adalah **${weakPointName}**. Coba kerjakan lagi kuis Coba Cepat yang lain, lalu lihat grafik mastery 4 skill kamu langsung berubah. 화이팅! 💪 ⚡ Di versi lengkap, AI membuat rekomendasi personal dari seluruh riwayat belajarmu. ${DEMO_BOOTH_INVITE}`;
 }
 
 /** Laporan analitik untuk akun tamu (tanpa memanggil AI). */

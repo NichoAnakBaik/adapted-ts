@@ -10,16 +10,16 @@ export default async function SiswaDashboardPage() {
     <div className="max-w-6xl mx-auto space-y-6 md:space-y-8 pb-12">
       
       {/* Welcome Banner */}
-      <div className="relative bg-namsan-primary rounded-3xl p-8 md:p-10 flex flex-col md:flex-row items-center gap-6 overflow-hidden shadow-xl border border-namsan-primary/20">
+      <div className="relative bg-namsan-primary rounded-3xl p-6 md:p-10 flex flex-col md:flex-row items-center gap-4 md:gap-6 overflow-hidden shadow-xl border border-namsan-primary/20">
         {/* Decorative Background Elements */}
         <div className="absolute top-0 right-0 w-64 h-64 bg-white rounded-full mix-blend-overlay filter blur-[80px] opacity-30 animate-pulse"></div>
         <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-white rounded-full mix-blend-overlay filter blur-[60px] opacity-20"></div>
         
-        <div className="relative p-5 bg-white/30 backdrop-blur-md rounded-2xl shrink-0 border border-white/20 shadow-inner">
+        <div className="hidden md:block relative p-5 bg-white/30 backdrop-blur-md rounded-2xl shrink-0 border border-white/20 shadow-inner">
           <BookOpen className="w-12 h-12 md:w-16 md:h-16 text-namsan-dark drop-shadow-md" strokeWidth={1.5} />
         </div>
         <div className="relative text-center md:text-left">
-          <h1 className="text-3xl md:text-4xl font-black text-namsan-dark mb-2 tracking-tight">안녕하세요, {stats.nama_lengkap}!</h1>
+          <h1 className="text-2xl md:text-4xl font-black text-namsan-dark mb-2 tracking-tight">안녕하세요, {stats.nama_lengkap}!</h1>
           <p className="text-namsan-dark/80 text-sm md:text-base font-bold max-w-xl leading-relaxed">
             Panel Belajar Siswa Namsan Korean Course. Pantau progres akademik, pelajari modul, dan dapatkan rekomendasi AI personal untukmu.
           </p>
@@ -27,18 +27,18 @@ export default async function SiswaDashboardPage() {
       </div>
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-2 gap-3 md:gap-6">
         
-        <div className="bg-white rounded-3xl p-6 shadow-sm hover:shadow-md border border-gray-100 flex flex-col items-center justify-center text-center transition-all hover:-translate-y-1 duration-300">
-          <div className="w-14 h-14 bg-green-50 rounded-2xl flex items-center justify-center mb-3 border border-green-100/50">
+        <div className="bg-white rounded-3xl p-4 md:p-6 shadow-sm hover:shadow-md border border-gray-100 flex flex-col items-center justify-center text-center transition-all hover:-translate-y-1 duration-300">
+          <div className="w-10 h-10 md:w-14 md:h-14 bg-green-50 rounded-2xl flex items-center justify-center mb-3 border border-green-100/50">
             <Clock className="w-7 h-7 text-green-600" />
           </div>
           <p className="text-xs font-bold text-gray-400 mb-1 tracking-widest uppercase">Durasi Belajar</p>
-          <p className="text-3xl font-black text-gray-800">{stats.durationMinutes} <span className="text-lg font-bold text-gray-400">Min</span></p>
+          <p className="text-2xl md:text-3xl font-black text-gray-800">{stats.durationMinutes} <span className="text-lg font-bold text-gray-400">Min</span></p>
         </div>
 
-        <div className="bg-white rounded-3xl p-6 shadow-sm hover:shadow-md border border-gray-100 flex flex-col items-center justify-center text-center transition-all hover:-translate-y-1 duration-300">
-          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 border ${stats.activeClass?.type === 'ONLINE' ? 'bg-purple-50 border-purple-100/50' : 'bg-blue-50 border-blue-100/50'}`}>
+        <div className="bg-white rounded-3xl p-4 md:p-6 shadow-sm hover:shadow-md border border-gray-100 flex flex-col items-center justify-center text-center transition-all hover:-translate-y-1 duration-300">
+          <div className={`w-10 h-10 md:w-14 md:h-14 rounded-2xl flex items-center justify-center mb-3 border ${stats.activeClass?.type === 'ONLINE' ? 'bg-purple-50 border-purple-100/50' : 'bg-blue-50 border-blue-100/50'}`}>
             {stats.activeClass?.type === 'ONLINE' ? (
               <Video className="w-7 h-7 text-purple-600" />
             ) : (
@@ -136,76 +136,76 @@ export default async function SiswaDashboardPage() {
             <h2 className="text-xl font-bold text-gray-800 tracking-tight">Menu Pembelajaran</h2>
           </div>
           
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             
-            <Link href="/siswa/modul" className="group bg-white rounded-3xl p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
+            <Link href="/siswa/modul" className="group bg-white rounded-3xl p-4 sm:p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-namsan-primary/10 to-transparent rounded-bl-full -z-10 transition-transform group-hover:scale-110"></div>
-              <div className="w-12 h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-3 sm:mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
                 <BookOpen className="w-6 h-6 text-gray-600 group-hover:text-namsan-dark transition-colors" />
               </div>
-              <h3 className="text-lg font-bold text-gray-800 mb-1">Modul Belajar</h3>
-              <p className="text-sm text-gray-500 font-medium">Akses materi kelas interaktif</p>
-              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
+              <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">Modul Belajar</h3>
+              <p className="hidden sm:block text-sm text-gray-500 font-medium">Akses materi kelas interaktif</p>
+              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary hidden sm:block absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
             </Link>
             
-            <Link href="/siswa/kuis" className="group bg-white rounded-3xl p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
+            <Link href="/siswa/kuis" className="group bg-white rounded-3xl p-4 sm:p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-namsan-primary/10 to-transparent rounded-bl-full -z-10 transition-transform group-hover:scale-110"></div>
-              <div className="w-12 h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-3 sm:mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
                 <PenTool className="w-6 h-6 text-gray-600 group-hover:text-namsan-dark transition-colors" />
               </div>
-              <h3 className="text-lg font-bold text-gray-800 mb-1">Kuis Kelas</h3>
-              <p className="text-sm text-gray-500 font-medium">Uji kemampuan bahasa Koreamu</p>
-              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
+              <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">Kuis Kelas</h3>
+              <p className="hidden sm:block text-sm text-gray-500 font-medium">Uji kemampuan bahasa Koreamu</p>
+              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary hidden sm:block absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
             </Link>
             
-            <Link href="/siswa/ujian" className="group bg-white rounded-3xl p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
+            <Link href="/siswa/ujian" className="group bg-white rounded-3xl p-4 sm:p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-namsan-primary/10 to-transparent rounded-bl-full -z-10 transition-transform group-hover:scale-110"></div>
-              <div className="w-12 h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-3 sm:mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
                 <CheckCircle2 className="w-6 h-6 text-gray-600 group-hover:text-namsan-dark transition-colors" />
               </div>
-              <h3 className="text-lg font-bold text-gray-800 mb-1">Ujian Akhir</h3>
-              <p className="text-sm text-gray-500 font-medium">Kerjakan ujian kelulusan tingkat</p>
-              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
+              <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">Ujian Akhir</h3>
+              <p className="hidden sm:block text-sm text-gray-500 font-medium">Kerjakan ujian kelulusan tingkat</p>
+              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary hidden sm:block absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
             </Link>
             
-            <Link href="/siswa/forum" className="group bg-white rounded-3xl p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
+            <Link href="/siswa/forum" className="group bg-white rounded-3xl p-4 sm:p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-namsan-primary/10 to-transparent rounded-bl-full -z-10 transition-transform group-hover:scale-110"></div>
-              <div className="w-12 h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-3 sm:mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
                 <MessageSquare className="w-6 h-6 text-gray-600 group-hover:text-namsan-dark transition-colors" />
               </div>
-              <h3 className="text-lg font-bold text-gray-800 mb-1">Forum Kelas</h3>
-              <p className="text-sm text-gray-500 font-medium">Diskusi materi dengan teman & pengajar</p>
-              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
+              <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">Forum Kelas</h3>
+              <p className="hidden sm:block text-sm text-gray-500 font-medium">Diskusi materi dengan teman & pengajar</p>
+              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary hidden sm:block absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
             </Link>
             
-            <Link href="/siswa/aktivitas" className="group bg-white rounded-3xl p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
+            <Link href="/siswa/aktivitas" className="group bg-white rounded-3xl p-4 sm:p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-namsan-primary/10 to-transparent rounded-bl-full -z-10 transition-transform group-hover:scale-110"></div>
-              <div className="w-12 h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-3 sm:mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
                 <Clock className="w-6 h-6 text-gray-600 group-hover:text-namsan-dark transition-colors" />
               </div>
-              <h3 className="text-lg font-bold text-gray-800 mb-1">Riwayat Belajar</h3>
-              <p className="text-sm text-gray-500 font-medium">Pantau aktivitas pembelajaran harian</p>
-              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
+              <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">Riwayat Belajar</h3>
+              <p className="hidden sm:block text-sm text-gray-500 font-medium">Pantau aktivitas pembelajaran harian</p>
+              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary hidden sm:block absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
             </Link>
 
-            <Link href="/siswa/absensi" className="group bg-white rounded-3xl p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
+            <Link href="/siswa/absensi" className="group bg-white rounded-3xl p-4 sm:p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-namsan-primary/10 to-transparent rounded-bl-full -z-10 transition-transform group-hover:scale-110"></div>
-              <div className="w-12 h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center mb-3 sm:mb-4 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
                 <CalendarCheck className="w-6 h-6 text-gray-600 group-hover:text-namsan-dark transition-colors" />
               </div>
-              <h3 className="text-lg font-bold text-gray-800 mb-1">Absensi Kelas</h3>
-              <p className="text-sm text-gray-500 font-medium">Cek rekap kehadiran kelasmu</p>
-              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
+              <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">Absensi Kelas</h3>
+              <p className="hidden sm:block text-sm text-gray-500 font-medium">Cek rekap kehadiran kelasmu</p>
+              <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary hidden sm:block absolute bottom-6 right-6 transition-transform group-hover:translate-x-1" />
             </Link>
 
-            <Link href="/siswa/sertifikat" className="sm:col-span-2 group bg-white rounded-3xl p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
+            <Link href="/siswa/sertifikat" className="col-span-2 group bg-white rounded-3xl p-4 sm:p-6 border border-gray-100 hover:border-namsan-primary/50 shadow-sm hover:shadow-md transition-all duration-300 relative overflow-hidden flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
               <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-namsan-primary/10 to-transparent rounded-bl-full -z-10 transition-transform group-hover:scale-110"></div>
               <div className="w-12 h-12 bg-gray-50 group-hover:bg-namsan-primary/10 rounded-2xl flex items-center justify-center shrink-0 transition-colors border border-gray-100 group-hover:border-namsan-primary/20">
                 <Award className="w-6 h-6 text-gray-600 group-hover:text-namsan-dark transition-colors" />
               </div>
               <div className="flex-1">
-                <h3 className="text-lg font-bold text-gray-800 mb-1">Sertifikat Level</h3>
-                <p className="text-sm text-gray-500 font-medium">Klaim dan unduh sertifikat bukti pencapaian bahasa Koreamu</p>
+                <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">Sertifikat Level</h3>
+                <p className="hidden sm:block text-sm text-gray-500 font-medium">Klaim dan unduh sertifikat bukti pencapaian bahasa Koreamu</p>
               </div>
               <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-namsan-primary self-center transition-transform group-hover:translate-x-1 hidden sm:block mr-2" />
             </Link>
