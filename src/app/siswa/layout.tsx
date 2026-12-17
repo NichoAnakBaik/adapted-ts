@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { SiswaSidebar } from "./SiswaSidebar";
 import { SiswaTopbar } from "./SiswaTopbar";
 import DashboardLayoutClient from "@/components/DashboardLayoutClient";
+import { isDemoGuest } from "@/lib/demo";
 
 export default async function SiswaLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -17,6 +18,12 @@ export default async function SiswaLayout({ children }: { children: React.ReactN
       sidebar={<SiswaSidebar user={session.user} />}
       topbar={<SiswaTopbar />}
     >
+      {isDemoGuest(session.user.username) && (
+        <div className="mb-6 rounded-2xl border border-yellow-200 bg-yellow-50 px-5 py-4 text-sm text-gray-700">
+          <b className="text-gray-900">⚡ Mode Demo Cepat</b> — kamu sedang mencoba AdaptEd tanpa akun. Penilaian AI dibuat ringkas supaya cepat.
+          Mulai dari kuis <b>Coba Cepat</b>, lalu lihat dashboard-mu langsung berubah! Untuk fitur lengkap, tanyakan akun demo ke tim pembuat.
+        </div>
+      )}
       {children}
     </DashboardLayoutClient>
   );

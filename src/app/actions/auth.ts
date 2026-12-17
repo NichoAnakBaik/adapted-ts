@@ -4,6 +4,39 @@ import { prisma } from "@/lib/prisma";
 import { setSession, clearSession, getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { DEMO_CLASS_PREFIX, DEMO_GUEST_PREFIX, demoLoginEnabled } from "@/lib/demo";
+
+/** Tombol "Coba Demo Cepat": buat akun tamu sementara lalu langsung masuk (tanpa username/password). */
+export async function demoLoginAction() {
+  if (!demoLoginEnabled()) return { error: "Mode demo sedang tidak aktif." };
+
+  const demoClass = await prisma.class.findFirst({
+    where: { name: { startsWith: DEMO_CLASS_PREFIX } },
+    orderBy: { created_at: "desc" },
+  });
+  if (!demoClass) return { error: "Mode demo belum disiapkan. Silakan hubungi tim pembuat." };
+
+  const suffix = crypto.randomBytes(4).toString("hex");
+  // Password acak yang tidak pernah ditampilkan: akun tamu hanya bisa dipakai lewat tombol demo
+  const password = await bcrypt.hash(crypto.randomBytes(24).toString("hex"), 8);
+  const guest = await prisma.user.create({
+    data: {
+      username: `${DEMO_GUEST_PREFIX}${suffix}`,
+      nama_lengkap: "Pengunjung Demo",
+      password,
+      role: "SISWA",
+    },
+  });
+  await prisma.enrollment.create({ data: { student_id: guest.id, class_id: demoClass.id, status: "APPROVED" } });
+  await prisma.learningProgress.create({ data: { student_id: guest.id, class_id: demoClass.id } });
+
+  await setSession({ id: guest.id, role: guest.role, username: guest.username });
+  await prisma.studentActivityLog.create({
+    data: { student_id: guest.id, action_type: "LOGIN", metadata: JSON.stringify({ targetName: "Demo Cepat" }) },
+  });
+  return { redirectUrl: "/siswa/kuis" };
+}
 
 export async function loginAction(formData: FormData) {
   const username = formData.get("username") as string;

@@ -201,7 +201,7 @@ const QUICK_LISTENING: Q[] = [
   { type: "LISTENING", format: "MULTIPLE_CHOICE", text: "Dengarkan audio. Jam berapa sekarang?", key: "C", options: ["Jam 1", "Jam 2", "Jam 3", "Jam 4"], audioText: "지금 몇 시예요? 세 시예요." },
 ];
 const QUICK_WRITING: Q[] = [
-  { type: "WRITING", format: "ESSAY", text: "Tulis 'Terima kasih' dalam Hangul.", key: "감사합니다 / 고맙습니다" },
+  { type: "WRITING", format: "ESSAY", text: "Tulis 'Terima kasih' dalam Hangul.", key: "감사합니다 / 고맙습니다 / 감사해요 / 고마워요" },
   { type: "WRITING", format: "ESSAY", text: "Tulis dalam bahasa Korea: 'Saya suka K-pop.'", key: "저는 케이팝을 좋아해요.", difficulty: 2 },
 ];
 const QUICK_SPEAKING: Q[] = [
