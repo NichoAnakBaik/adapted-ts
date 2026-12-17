@@ -15,7 +15,7 @@ export default async function SiswaLayout({ children }: { children: React.ReactN
 
   return (
     <DashboardLayoutClient
-      sidebar={<SiswaSidebar user={session.user} />}
+      sidebar={<SiswaSidebar user={session.user} demoBooth={isDemoGuest(session.user.username) ? DEMO_BOOTH_LOCATION : null} />}
       topbar={<SiswaTopbar />}
     >
       {isDemoGuest(session.user.username) && (

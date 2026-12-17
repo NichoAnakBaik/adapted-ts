@@ -3,10 +3,14 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, BookOpen, PenTool, MessageSquare, CalendarCheck, Award, LineChart, LogOut, History, Settings } from "lucide-react";
+import { LayoutDashboard, BookOpen, PenTool, MessageSquare, CalendarCheck, Award, LineChart, LogOut, History, Settings, Lock } from "lucide-react";
 
-export function SiswaSidebar({ user }: { user: any }) {
+// Menu yang tetap terbuka untuk akun Demo Cepat; sisanya dikunci (ajak ke booth)
+const DEMO_OPEN_MENUS = ["/siswa/dashboard", "/siswa/kuis"];
+
+export function SiswaSidebar({ user, demoBooth = null }: { user: any; demoBooth?: string | null }) {
   const pathname = usePathname();
+  const isDemo = !!demoBooth;
 
   const menuItems = [
     { name: "Dashboard", href: "/siswa/dashboard", icon: LayoutDashboard },
@@ -38,6 +42,20 @@ export function SiswaSidebar({ user }: { user: any }) {
         <nav className="space-y-1">
           {menuItems.map((item) => {
             const isActive = pathname === item.href;
+            if (isDemo && !DEMO_OPEN_MENUS.includes(item.href)) {
+              return (
+                <Link
+                  key={item.name}
+                  href="/siswa/terkunci"
+                  title={`Terkunci di Demo Cepat. Datangi booth kami di ${demoBooth}`}
+                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-300 hover:bg-gray-50"
+                >
+                  <item.icon className="w-5 h-5" aria-hidden="true" />
+                  <span className="flex-1">{item.name}</span>
+                  <Lock className="w-4 h-4" aria-label="Terkunci" />
+                </Link>
+              );
+            }
             return (
               <Link
                 key={item.name}
@@ -56,6 +74,15 @@ export function SiswaSidebar({ user }: { user: any }) {
             );
           })}
         </nav>
+        {isDemo && (
+          <Link
+            href="/siswa/terkunci"
+            className="mt-4 block rounded-xl border-2 border-dashed border-namsan-primary bg-yellow-50 px-3 py-3 text-xs text-gray-700 hover:bg-yellow-100 transition-colors"
+          >
+            <span className="flex items-center gap-1.5 font-bold text-namsan-text"><Lock className="w-3.5 h-3.5" aria-hidden="true" /> Buka semua fitur</span>
+            Datangi booth kami di {demoBooth} 🎪
+          </Link>
+        )}
       </div>
 
       <div className="mt-auto border-t border-gray-100 p-4 shrink-0">
