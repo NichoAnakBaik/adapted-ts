@@ -492,9 +492,13 @@ export async function submitExam(formData: FormData) {
   });
 
   // Launch transcription sequentially to prevent Next.js from dropping un-awaited promises
+  let resultScore = finalScorePercentage;
   if (pendingTranscriptions.length > 0) {
     try {
       await processAudioTranscriptionBackground(createdAttempt.id, pendingTranscriptions, createdAttempt.question_attempts);
+      // Nilai akhir sudah dihitung ulang setelah soal Speaking dinilai AI, pakai nilai terbaru
+      const updated = await prisma.examAttempt.findUnique({ where: { id: createdAttempt.id }, select: { total_score: true } });
+      if (updated?.total_score != null) resultScore = updated.total_score;
     } catch (err) {
       console.error("Transcription failed:", err);
     }
@@ -524,7 +528,7 @@ export async function submitExam(formData: FormData) {
           examTitle: exam?.title,
           classId: exam?.class_id,
           className: exam?.class?.name,
-          score: finalScorePercentage
+          score: resultScore
         })
       }
     });
@@ -577,7 +581,7 @@ export async function submitExam(formData: FormData) {
     }
   }
 
-  return { success: true, score: finalScorePercentage };
+  return { success: true, score: resultScore };
 }
 
 export async function getExamAttemptDetails(examId: string, attemptId?: string) {
