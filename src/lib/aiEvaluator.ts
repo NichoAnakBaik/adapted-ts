@@ -28,9 +28,55 @@ export async function withGeminiRetry<T>(fn: () => Promise<T>, retries = 2): Pro
   }
 }
 
+
+/** Tebak mime type file dari isi base64-nya (audio/gambar), supaya Gemini membaca format yang benar. */
+export function guessMimeFromBase64(b64: string, fallback = "application/octet-stream"): string {
+  let head: Buffer;
+  try { head = Buffer.from(b64.slice(0, 64), "base64"); } catch { return fallback; }
+  const ascii = head.toString("latin1");
+  if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WAVE") return "audio/wav";
+  if (ascii.startsWith("ID3") || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0)) return "audio/mpeg";
+  if (ascii.startsWith("OggS")) return "audio/ogg";
+  if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return "audio/webm";
+  if (ascii.slice(4, 8) === "ftyp") return "audio/mp4";
+  if (head[0] === 0x89 && ascii.slice(1, 4) === "PNG") return "image/png";
+  if (head[0] === 0xff && head[1] === 0xd8) return "image/jpeg";
+  if (ascii.startsWith("GIF8")) return "image/gif";
+  if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return "image/webp";
+  return fallback;
+}
+
+function parseJsonLoose(text: string): any {
+  const t = text.trim();
+  try { return JSON.parse(t); } catch { /* lanjut */ }
+  const m = t.match(/[\[{][\s\S]*[\]}]/);
+  if (m) return JSON.parse(m[0]);
+  throw new Error("Format balasan AI tidak valid JSON.");
+}
+
+function clampScore(x: any): number {
+  const n = Number(x);
+  if (isNaN(n)) return 0;
+  return Math.max(0, Math.min(10, Math.round(n)));
+}
+
+export type BatchItem = {
+  id: string;
+  question: any; // baris Question dari Prisma (+ image_base64 / audio_reference_base64 opsional)
+  studentAnswer: string;
+  fixedScore?: number; // pilihan ganda: skor sudah ditentukan sistem
+};
+
+const STYLE_RULES = `
+      GAYA BAHASA:
+      - Santai, ramah, tidak kaku (seperti tutor asyik yang ngobrol dengan muridnya).
+      - Singkat: 2-4 kalimat per soal.
+      - Akhiri dengan 1 kalimat rekomendasi materi yang perlu di-review.`;
+
 export class AdaptEdAI {
   private llmModel: any;
   private visionModel: any;
+  private jsonModel: any;
 
   constructor(geminiApiKey?: string) {
     if (geminiApiKey) {
@@ -38,6 +84,8 @@ export class AdaptEdAI {
       // Menggunakan gemini-flash-latest karena model terbaru mendukung multimodal
       this.llmModel = genAI.getGenerativeModel({ model: GEMINI_MODEL });
       this.visionModel = genAI.getGenerativeModel({ model: GEMINI_MODEL });
+      // Model khusus penilaian: balasan dipaksa JSON supaya tidak gagal parsing
+      this.jsonModel = genAI.getGenerativeModel({ model: GEMINI_MODEL, generationConfig: { responseMimeType: "application/json" } });
     }
   }
 
@@ -95,7 +143,7 @@ export class AdaptEdAI {
         contentParts.push({
           inlineData: {
             data: questionData.image_base64,
-            mimeType: "image/jpeg" // Asumsikan jpeg/png bisa diparsing otomatis
+            mimeType: guessMimeFromBase64(questionData.image_base64, "image/jpeg")
           }
         });
       }
@@ -105,12 +153,12 @@ export class AdaptEdAI {
         contentParts.push({
           inlineData: {
             data: questionData.audio_reference_base64,
-            mimeType: "audio/webm" // Format audio default web
+            mimeType: guessMimeFromBase64(questionData.audio_reference_base64, "audio/webm")
           }
         });
       }
 
-      result = await withGeminiRetry<any>(() => this.llmModel.generateContent(contentParts));
+      result = await withGeminiRetry<any>(() => (this.jsonModel || this.llmModel).generateContent(contentParts));
       const response = await result.response;
       let text = response.text().trim();
       
@@ -149,6 +197,110 @@ export class AdaptEdAI {
         feedback: "Gagal terhubung ke model analisis AI. Sistem sedang mengalami kendala jaringan.",
       };
     }
+  }
+
+  // ==========================================
+  // 0b. PENILAIAN SEKALIGUS (1 panggilan untuk banyak soal)
+  // ==========================================
+  /**
+   * Menilai beberapa soal teks dalam SATU panggilan Gemini (lebih cepat & hemat kuota).
+   * Mengembalikan Map id -> {skor, feedback}. Melempar error kalau gagal, supaya pemanggil bisa fallback.
+   */
+  async evaluateBatch(items: BatchItem[]): Promise<Map<string, { skor: number; feedback: string }>> {
+    const out = new Map<string, { skor: number; feedback: string }>();
+    if (!items.length) return out;
+    if (!this.jsonModel) throw new Error("API Key LLM tidak dikonfigurasi.");
+
+    const media: any[] = [];
+    const lines = items.map((it, i) => {
+      const q = it.question;
+      const parts = [
+        `[Soal ${i + 1}] id: ${it.id}`,
+        `Tipe: ${q.type} | Format: ${q.format}`,
+        `Teks soal: ${q.question_text || "-"}`,
+      ];
+      if (q.format === "MULTIPLE_CHOICE" || q.type === "MULTIPLE_CHOICE") {
+        parts.push(`Opsi: A) ${q.option_a ?? "-"}  B) ${q.option_b ?? "-"}  C) ${q.option_c ?? "-"}  D) ${q.option_d ?? "-"}`);
+      }
+      parts.push(`Kunci jawaban: ${q.answer_key || "Tidak tersedia"}`);
+      parts.push(`Jawaban siswa: "${it.studentAnswer || ""}"`);
+      if (it.fixedScore !== undefined) {
+        parts.push(`(Pilihan ganda: sistem sudah menilai jawaban ini ${it.fixedScore === 10 ? "BENAR" : "SALAH"}; skor WAJIB ${it.fixedScore}. Jelaskan alasannya.)`);
+      }
+      if (q.image_base64) {
+        media.push({ text: `Lampiran gambar untuk Soal ${i + 1}:` });
+        media.push({ inlineData: { data: q.image_base64, mimeType: guessMimeFromBase64(q.image_base64, "image/jpeg") } });
+        parts.push("(Ada lampiran gambar untuk soal ini)");
+      }
+      if (q.audio_reference_base64) {
+        media.push({ text: `Lampiran audio untuk Soal ${i + 1}:` });
+        media.push({ inlineData: { data: q.audio_reference_base64, mimeType: guessMimeFromBase64(q.audio_reference_base64, "audio/webm") } });
+        parts.push("(Ada lampiran audio soal; dengarkan untuk menilai)");
+      }
+      return parts.join("\n");
+    });
+
+    const prompt = `
+      Kamu adalah pengajar bahasa Korea yang ketat, ahli, dan suportif.
+      Nilai SEMUA soal di bawah ini (skor 0-10 per soal).
+      - WRITING/ESSAY: nilai grammar, konteks kalimat, dan ejaan. Jawaban kosong = 0.
+      - READING/LISTENING teks: nilai kesesuaian makna dengan kunci/audio.
+      - Pilihan ganda: pakai skor yang sudah ditentukan sistem, lalu jelaskan kenapa benar/salah.
+      ${STYLE_RULES}
+
+      ${lines.join("\n\n")}
+
+      Balas HANYA JSON dengan bentuk:
+      {"hasil": [{"id": "<id soal>", "skor": <0-10>, "feedback": "<teks>"}]}
+      Pastikan setiap id soal di atas muncul tepat satu kali.
+    `;
+
+    const result = await withGeminiRetry<any>(() => this.jsonModel.generateContent([{ text: prompt }, ...media]));
+    const parsed = parseJsonLoose(result.response.text());
+    const arr: any[] = Array.isArray(parsed) ? parsed : parsed?.hasil;
+    if (!Array.isArray(arr)) throw new Error("Balasan AI tidak berisi daftar hasil.");
+    for (const r of arr) {
+      if (!r || typeof r.id !== "string") continue;
+      out.set(r.id, { skor: clampScore(r.skor), feedback: String(r.feedback || "").trim() || "Evaluasi selesai." });
+    }
+    return out;
+  }
+
+  // ==========================================
+  // 0c. SPEAKING: transkripsi + penilaian dalam 1 panggilan
+  // ==========================================
+  async evaluateSpeakingAudio(
+    questionData: any,
+    audioBase64: string,
+    mimeType?: string
+  ): Promise<{ skor: number; feedback: string; transcript: string }> {
+    if (!this.jsonModel) throw new Error("API Key LLM tidak dikonfigurasi.");
+    const prompt = `
+      Kamu adalah pengajar bahasa Korea yang ahli dan suportif. Audio terlampir adalah rekaman siswa.
+      Soal: ${questionData.question_text || "-"}
+      Kalimat yang seharusnya diucapkan / kunci: ${questionData.answer_key || "Tidak tersedia"}
+
+      Langkah:
+      1. Transkripsikan audio secara akurat dalam Hangeul (jangan diterjemahkan, jangan dikoreksi).
+         Jika audio tidak berisi bahasa Korea atau tidak ada suara yang jelas, isi transcript dengan "[BUKAN_KOREA]" dan skor 0.
+      2. Beri skor 0-10 berdasarkan kesesuaian dengan kunci dan kejelasan pelafalan.
+      3. Beri feedback pelafalan yang spesifik (bagian mana yang kurang jelas).
+      ${STYLE_RULES}
+
+      Balas HANYA JSON: {"transcript": "<hangeul>", "skor": <0-10>, "feedback": "<teks>"}
+    `;
+    const result = await withGeminiRetry<any>(() =>
+      this.jsonModel.generateContent([
+        { inlineData: { data: audioBase64, mimeType: mimeType || guessMimeFromBase64(audioBase64, "audio/webm") } },
+        { text: prompt },
+      ])
+    );
+    const parsed = parseJsonLoose(result.response.text());
+    const transcript = String(parsed?.transcript || "").trim();
+    if (!transcript || transcript.includes("BUKAN_KOREA")) {
+      return { skor: 0, transcript: "[Bukan bahasa Korea]", feedback: "AI Speech Analysis: Suara terdeteksi bukan bahasa Korea atau tidak jelas. Coba rekam ulang di tempat yang lebih tenang dan ucapkan kalimat Koreanya dengan jelas ya." };
+    }
+    return { skor: clampScore(parsed?.skor), transcript: `[AI Transcript] ${transcript}`, feedback: String(parsed?.feedback || "").trim() || "Evaluasi selesai." };
   }
 
   // ==========================================

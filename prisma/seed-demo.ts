@@ -191,6 +191,26 @@ const FINAL_EXAM: Q[] = [
   { type: "SPEAKING", format: "ESSAY", text: "Ucapkan dengan jelas: 저는 인도네시아 사람이에요.", key: "저는 인도네시아 사람이에요.", difficulty: 2 },
 ];
 
+// Kuis singkat per keterampilan untuk pameran (cepat dicoba pengunjung)
+const QUICK_READING: Q[] = [
+  { type: "READING", format: "MULTIPLE_CHOICE", text: "Apa arti dari '사랑해요'?", key: "A", options: ["Aku sayang kamu", "Aku lapar", "Ayo pergi", "Terima kasih"] },
+  { type: "READING", format: "MULTIPLE_CHOICE", text: "Makanan '김치' dibaca…", key: "A", options: ["kimchi", "gimbap", "bibimbap", "tteokbokki"] },
+];
+const QUICK_LISTENING: Q[] = [
+  { type: "LISTENING", format: "MULTIPLE_CHOICE", text: "Dengarkan audio. Apa yang dipesan?", key: "B", options: ["Teh", "Satu gelas kopi", "Dua roti", "Air putih"], audioText: "커피 한 잔 주세요." },
+  { type: "LISTENING", format: "MULTIPLE_CHOICE", text: "Dengarkan audio. Jam berapa sekarang?", key: "C", options: ["Jam 1", "Jam 2", "Jam 3", "Jam 4"], audioText: "지금 몇 시예요? 세 시예요." },
+];
+const QUICK_WRITING: Q[] = [
+  { type: "WRITING", format: "ESSAY", text: "Tulis 'Terima kasih' dalam Hangul.", key: "감사합니다 / 고맙습니다" },
+  { type: "WRITING", format: "ESSAY", text: "Tulis dalam bahasa Korea: 'Saya suka K-pop.'", key: "저는 케이팝을 좋아해요.", difficulty: 2 },
+];
+const QUICK_SPEAKING: Q[] = [
+  { type: "SPEAKING", format: "ESSAY", text: "Tekan rekam, lalu ucapkan: 안녕하세요! 만나서 반갑습니다.", key: "안녕하세요! 만나서 반갑습니다." },
+];
+
+// Akun pengunjung pameran: masih kosong, dashboard terisi setelah mencoba kuis
+const GUEST_COUNT = 5;
+
 // ---------- siswa demo ----------
 type Student = { username: string; name: string; level: number; speakingGap: number; diligence: number };
 const STUDENTS: Student[] = [
@@ -254,7 +274,13 @@ async function main() {
     });
     students[s.username] = { ...s, id: u.id };
   }
-  console.log(`👤 ${STUDENTS.length + 2} akun demo dibuat`);
+  const guests: { id: string }[] = [];
+  for (let i = 1; i <= GUEST_COUNT; i++) {
+    guests.push(await prisma.user.create({
+      data: { username: `demo_tamu${i}`, nama_lengkap: `Tamu Pameran ${i}`, password: studentHash, role: "SISWA" },
+    }));
+  }
+  console.log(`👤 ${STUDENTS.length + GUEST_COUNT + 2} akun demo dibuat`);
 
   // 3. Kelas + enrollment
   const kelas = await prisma.class.create({
@@ -273,10 +299,14 @@ async function main() {
       data: { student_id: s.id, class_id: kelas.id, is_completed: s.level >= 90, last_accessed: daysAgo(1) },
     });
   }
+  for (const g of guests) {
+    await prisma.enrollment.create({ data: { student_id: g.id, class_id: kelas.id, status: "APPROVED" } });
+    await prisma.learningProgress.create({ data: { student_id: g.id, class_id: kelas.id } });
+  }
   console.log(`🏫 Kelas "${kelas.name}" dibuat`);
 
   // 4. Audio listening (Gemini TTS -> Supabase)
-  const allQuizzes = [QUIZ_HANGUL, QUIZ_KELUARGA, QUIZ_BELANJA, QUIZ_HARIAN, FINAL_EXAM];
+  const allQuizzes = [QUIZ_HANGUL, QUIZ_KELUARGA, QUIZ_BELANJA, QUIZ_HARIAN, FINAL_EXAM, QUICK_READING, QUICK_LISTENING, QUICK_WRITING, QUICK_SPEAKING];
   const audioUrls = new Map<string, string>();
   const listening = allQuizzes.flat().filter((q) => q.audioText);
   console.log(`🔊 Membuat ${listening.length} audio listening bahasa Korea…`);
@@ -292,8 +322,8 @@ async function main() {
   }
 
   // 5. Kuis & ujian
-  async function createExam(title: string, description: string, qs: Q[], opts: { final?: boolean; createdDaysAgo: number; timeLimit?: number }) {
-    const created = daysAgo(opts.createdDaysAgo, 9);
+  async function createExam(title: string, description: string, qs: Q[], opts: { final?: boolean; createdDaysAgo: number; timeLimit?: number; createdAt?: Date }) {
+    const created = opts.createdAt ?? daysAgo(opts.createdDaysAgo, 9);
     const exam = await prisma.exam.create({
       data: {
         class_id: kelas.id, title, description, time_limit: opts.timeLimit ?? 15,
@@ -322,7 +352,19 @@ async function main() {
   await createExam("Kuis 4: Kegiatan Sehari-hari (일상생활)", "Menceritakan rutinitas harian dalam bahasa Korea.", QUIZ_HARIAN, { createdDaysAgo: 1 });
   const ujian = await createExam("Ujian Akhir Level 1", "Ujian kenaikan level. Lulus = sertifikat Level 1.", FINAL_EXAM, { final: true, createdDaysAgo: 0, timeLimit: 20 });
   await prisma.examAssignment.create({ data: { exam_id: ujian.exam.id, student_id: students["demo_siswa"].id, assigned_by: teacher.id } });
-  console.log("📝 4 kuis + 1 ujian akhir dibuat");
+  // Kuis "Coba Cepat" dibuat paling baru supaya tampil paling atas di daftar kuis
+  const quick: [string, string, Q[]][] = [
+    ["Coba Cepat: Reading (읽기)", "2 soal • tebak arti kata Korea.", QUICK_READING],
+    ["Coba Cepat: Listening (듣기)", "2 soal • dengarkan audio bahasa Korea.", QUICK_LISTENING],
+    ["Coba Cepat: Writing (쓰기)", "2 soal • tulis dalam Hangul, AI mengoreksi.", QUICK_WRITING],
+    ["Coba Cepat: Speaking (말하기)", "1 soal • rekam suaramu, AI menilai pelafalan.", QUICK_SPEAKING],
+  ];
+  const now = Date.now();
+  for (let i = 0; i < quick.length; i++) {
+    const [title, desc, qs] = quick[i];
+    await createExam(title, desc, qs, { createdDaysAgo: 0, timeLimit: 5, createdAt: new Date(now - i * 60000) });
+  }
+  console.log("📝 4 kuis + 1 ujian akhir + 4 kuis Coba Cepat (per skill) dibuat");
 
   // 6. Riwayat pengerjaan (untuk dashboard, analitik & K-Means)
   const history: { exam: typeof kuisHangul; qs: Q[]; daysAgo: number; boost: number }[] = [
@@ -435,6 +477,7 @@ async function main() {
   console.log(`  Siswa     demo_siswa      ${STUDENT_PASSWORD}   (akun utama untuk demo)`);
   console.log(`  Pengajar  demo_pengajar   ${TEACHER_PASSWORD}`);
   console.log(`  Admin     demo_admin      ${ADMIN_PASSWORD}   (simpan, jangan dibagikan ke pengunjung)`);
+  console.log(`  Pengunjung demo_tamu1 … demo_tamu${GUEST_COUNT}  ${STUDENT_PASSWORD}   (akun kosong, untuk dicoba pengunjung)`);
   console.log(`  Siswa lain (demo_ana, demo_budi, demo_citra, demo_dimas, demo_eka, demo_fajar) pakai password ${STUDENT_PASSWORD}`);
   if (audioUrls.size < listening.length) console.log(`\n⚠️  ${listening.length - audioUrls.size} audio listening gagal dibuat. Cek GEMINI_API_KEY lalu jalankan ulang script ini.`);
 }

@@ -19,6 +19,15 @@ export default function SiswaKuisAttemptClient({ exam }: { exam: any }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<{ score: number } | null>(null);
   const [error, setError] = useState("");
+  const [waitSeconds, setWaitSeconds] = useState(0);
+
+  // Hitung lama menunggu penilaian AI, untuk ditampilkan di layar loading
+  useEffect(() => {
+    if (!isSubmitting || result) return;
+    setWaitSeconds(0);
+    const t = setInterval(() => setWaitSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [isSubmitting, result]);
 
   // Timer logic for the current question
   const [startTime, setStartTime] = useState<number>(0);
@@ -211,6 +220,34 @@ export default function SiswaKuisAttemptClient({ exam }: { exam: any }) {
     }
   };
 
+  const hasSpeaking = (exam.questions || []).some((q: any) => q.type === "SPEAKING");
+  const loadingSteps = [
+    "Menyimpan jawaban kamu…",
+    hasSpeaking ? "AI sedang mendengarkan rekaman suaramu…" : "AI sedang membaca jawabanmu…",
+    "AI sedang menilai & menyusun feedback…",
+    "Sebentar lagi selesai…",
+  ];
+  const stepIndex = waitSeconds < 2 ? 0 : waitSeconds < 6 ? 1 : waitSeconds < 15 ? 2 : 3;
+
+  const loadingOverlay = isSubmitting && !result ? (
+    <div className="fixed inset-0 z-50 bg-white/90 backdrop-blur-sm flex items-center justify-center p-6" role="status" aria-live="polite">
+      <div className="max-w-sm w-full text-center">
+        <div className="mx-auto mb-6 w-20 h-20 rounded-full border-8 border-namsan-primary/30 border-t-namsan-primary animate-spin" />
+        <p className="text-xl font-bold text-namsan-text mb-4">Jawaban terkirim! 🎉</p>
+        <ul className="text-left space-y-2 mb-5">
+          {loadingSteps.map((label, i) => (
+            <li key={label} className={`flex items-center gap-2 text-sm font-semibold ${i < stepIndex ? "text-green-600" : i === stepIndex ? "text-namsan-text" : "text-gray-300"}`}>
+              {i < stepIndex ? <CheckCircle2 className="w-4 h-4" /> : <span className={`w-4 h-4 rounded-full border-2 ${i === stepIndex ? "border-namsan-primary animate-pulse" : "border-gray-200"}`} />}
+              {label}
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-gray-400">Biasanya 5–15 detik • {waitSeconds} detik</p>
+        <p className="text-sm text-namsan-text-muted mt-4">💡 Tahukah kamu? &quot;화이팅!&quot; artinya &quot;Semangat!&quot;</p>
+      </div>
+    </div>
+  ) : null;
+
   if (result) {
     return (
       <div className="max-w-3xl mx-auto mt-12 text-center space-y-6">
@@ -248,6 +285,7 @@ export default function SiswaKuisAttemptClient({ exam }: { exam: any }) {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
+      {loadingOverlay}
       {/* Header */}
       <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
         <div>

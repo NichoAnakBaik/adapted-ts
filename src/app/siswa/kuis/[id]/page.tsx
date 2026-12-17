@@ -3,6 +3,9 @@ import SiswaKuisAttemptClient from "./SiswaKuisAttemptClient";
 import { getExamToTake } from "@/app/actions/siswa";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+
+// Penilaian AI (termasuk Speaking) berjalan di server action halaman ini; beri waktu cukup di Vercel
+export const maxDuration = 60;
 import { getSession } from "@/lib/auth";
 
 export default async function SiswaKuisAttemptPage({ params, searchParams }: { params: Promise<{ id: string }>, searchParams?: Promise<{ retake?: string }> }) {
