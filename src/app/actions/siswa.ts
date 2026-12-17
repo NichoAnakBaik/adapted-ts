@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { AdaptEdAI, GEMINI_MODEL, withGeminiRetry, isRateLimitError } from "@/lib/aiEvaluator";
 import { ACTIVE_ENROLLMENT, getUserFullName } from "@/lib/access";
+import { isDemoGuest, gradeTextLocally, demoRecommendation, demoAnalyticsReport, DEMO_GEMINI_MODEL, DEMO_SPEAKING_LIMIT } from "@/lib/demo";
 import { redirect } from "next/navigation";
 import { saveUploadedFile, saveBase64File } from "@/lib/upload";
 import fs from "fs/promises";
@@ -200,7 +201,10 @@ export async function getDashboardStats() {
     }
 
     const geminiApiKey = process.env.GEMINI_API_KEY;
-    if (geminiApiKey) {
+    if (isDemoGuest(session.user.username)) {
+      // Mode demo: tanpa panggilan AI supaya dashboard cepat & hemat kuota
+      mlRecommendation = demoRecommendation(masteryPercentage, weakPointName);
+    } else if (geminiApiKey) {
       try {
         const genAI = new GoogleGenerativeAI(geminiApiKey);
         const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
@@ -363,6 +367,7 @@ export async function submitExam(formData: FormData) {
   });
 
   const ai = new AdaptEdAI(process.env.GEMINI_API_KEY || "");
+  const isDemo = isDemoGuest(session.user.username);
 
   // 1) Siapkan data tiap soal: simpan rekaman, unduh gambar/audio soal (paralel, tanpa AI)
   const prepared = await mapWithConcurrency(questions, 4, async (q) => {
@@ -438,6 +443,16 @@ export async function submitExam(formData: FormData) {
       };
     });
     let graded = new Map<string, { skor: number; feedback: string }>();
+    if (isDemo) {
+      // Mode Demo Cepat: semua soal teks dinilai tanpa AI (instan & tanpa kuota)
+      for (const b of batch) {
+        const r = b.fixedScore !== undefined
+          ? { skor: b.fixedScore, feedback: mcFallback(b.question, b.studentAnswer, b.correct) }
+          : gradeTextLocally(b.question, b.studentAnswer);
+        results.set(b.id, { score: r.skor, ai_feedback: r.feedback, transcript: null });
+      }
+      return;
+    }
     // Mode cepat (env AI_MC_FEEDBACK=off): pilihan ganda langsung dinilai dari kunci tanpa AI
     const skipMcAi = (process.env.AI_MC_FEEDBACK || "").toLowerCase() === "off";
     const forAi = skipMcAi ? batch.filter((b) => b.fixedScore === undefined) : batch;
@@ -469,6 +484,15 @@ export async function submitExam(formData: FormData) {
 
   // 3) Soal Speaking: transkripsi + penilaian dalam 1 panggilan, berjalan BERSAMAAN dengan soal teks
   const speakingItems = prepared.filter((p) => p.q.type === "SPEAKING");
+  // Mode demo: model ringan + batas jumlah penilaian Speaking per akun tamu
+  const speakingAi = isDemo ? new AdaptEdAI(process.env.GEMINI_API_KEY || "", DEMO_GEMINI_MODEL) : ai;
+  let demoSpeakingLeft = Infinity;
+  if (isDemo && speakingItems.length) {
+    const used = await prisma.questionAttempt.count({
+      where: { exam_attempt: { student_id: session.user.id }, question: { type: "SPEAKING" }, transcript: { startsWith: "[AI Transcript]" } },
+    });
+    demoSpeakingLeft = Math.max(0, DEMO_SPEAKING_LIMIT - used);
+  }
   const gradeSpeaking = () =>
     mapWithConcurrency(speakingItems, 2, async (p) => {
       if (!p.audioB64 && !p.data.has_audio) {
@@ -482,8 +506,24 @@ export async function submitExam(formData: FormData) {
       const b64Index = p.audioB64.indexOf(";base64,");
       const raw = b64Index !== -1 ? p.audioB64.substring(b64Index + 8) : p.audioB64;
       const mime = p.audioB64.match(/^data:([^;]+);/)?.[1]?.split(";")[0];
+      if (isDemo && demoSpeakingLeft <= 0) {
+        results.set(p.q.id, {
+          score: 0,
+          transcript: "[Batas demo tercapai]",
+          ai_feedback: `⚡ Mode Demo Cepat dibatasi ${DEMO_SPEAKING_LIMIT} penilaian Speaking per pengunjung agar semua orang kebagian. Untuk mencoba lebih banyak, tanyakan akun demo ke tim pembuat ya!`,
+        });
+        return;
+      }
+      demoSpeakingLeft--;
       try {
-        const r = await ai.evaluateSpeakingAudio(p.q, raw, mime);
+        let r;
+        try {
+          r = await speakingAi.evaluateSpeakingAudio(p.q, raw, mime);
+        } catch (e) {
+          // Model demo tidak tersedia -> pakai model utama
+          if (!isDemo || isRateLimitError(e)) throw e;
+          r = await ai.evaluateSpeakingAudio(p.q, raw, mime);
+        }
         results.set(p.q.id, { score: r.skor, transcript: r.transcript, ai_feedback: r.feedback });
       } catch (err: any) {
         console.error("Penilaian speaking gagal:", err);
@@ -764,7 +804,9 @@ export async function getStudentAnalytics() {
   }
 
   let aiReport = "";
-  if (attempts.length > 0) {
+  if (attempts.length > 0 && isDemoGuest(session.user.username)) {
+    aiReport = demoAnalyticsReport(attempts.length, recommendedModule);
+  } else if (attempts.length > 0) {
     const geminiApiKey = process.env.GEMINI_API_KEY;
     if (geminiApiKey) {
       try {
