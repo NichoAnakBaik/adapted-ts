@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { AdaptEdAI, GEMINI_MODEL, withGeminiRetry } from "@/lib/aiEvaluator";
+import { AdaptEdAI, GEMINI_MODEL, withGeminiRetry, isRateLimitError } from "@/lib/aiEvaluator";
 import { ACTIVE_ENROLLMENT, getUserFullName } from "@/lib/access";
 import { redirect } from "next/navigation";
 import { saveUploadedFile, saveBase64File } from "@/lib/upload";
@@ -362,119 +362,163 @@ export async function submitExam(formData: FormData) {
     orderBy: { created_at: "asc" }
   });
 
-  let totalScore = 0;
-  let autoGradedQuestions = 0;
-  const pendingTranscriptions: { question_id: string, answer_key: string | null, audio_url: string, audioB64?: string | null }[] = [];
+  const ai = new AdaptEdAI(process.env.GEMINI_API_KEY || "");
 
-  // Dinilai maksimal 2 soal sekaligus agar tidak kena limit kuota Gemini (429)
-  const questionAttemptData = await mapWithConcurrency(questions, 2, async (q) => {
+  // 1) Siapkan data tiap soal: simpan rekaman, unduh gambar/audio soal (paralel, tanpa AI)
+  const prepared = await mapWithConcurrency(questions, 4, async (q) => {
     const data = answersData[q.id] || { student_answer: "", time_spent_seconds: 0, has_audio: false };
     const studentAnswer = String(data.student_answer ?? "");
     const timeSpent = Math.max(0, Math.floor(Number(data.time_spent_seconds) || 0));
-    let score = 0;
-    let ai_feedback = null;
-    
-    // Instead of File, we get the base64 string
     const audioB64 = formData.get(`audio_b64_${q.id}`) as string | null;
-    
-    let audio_url = null;
+    const isMC = q.type === "MULTIPLE_CHOICE" || q.format === "MULTIPLE_CHOICE";
+
+    let audio_url: string | null = null;
     if (audioB64) {
       try {
-        const publicUrl = await saveBase64File(audioB64, "student_speaking");
-        if (publicUrl) {
-          audio_url = publicUrl;
-        }
+        audio_url = (await saveBase64File(audioB64, "student_speaking")) || null;
       } catch (err) {
         console.error("Failed to decode and save base64 audio to Supabase:", err);
       }
     }
 
-    let transcript = null;
-    
-    // Auto grading AI (Dynamic & Multi-modal)
-    const ai = new AdaptEdAI(process.env.GEMINI_API_KEY || "");
-    
-    // Prepare question data with base64 image if exists
-    let image_base64 = undefined;
+    let image_base64: string | undefined;
     if (q.image_url) {
       try {
         const response = await fetch(q.image_url);
-        const arrayBuffer = await response.arrayBuffer();
-        image_base64 = Buffer.from(arrayBuffer).toString('base64');
+        image_base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
       } catch (e) {
         console.error("Gagal mendownload gambar untuk evaluasi AI:", e);
       }
     }
 
-    let audio_reference_base64 = undefined;
-    if (q.audio_reference) {
+    // Audio soal hanya dikirim ke AI untuk soal isian; pilihan ganda dinilai otomatis dari kunci
+    let audio_reference_base64: string | undefined;
+    if (q.audio_reference && !isMC && q.type !== "SPEAKING") {
       try {
-        let arrayBuffer: ArrayBuffer;
-        if (q.audio_reference.startsWith('/uploads/')) {
-          const localPath = path.join(process.cwd(), "public", q.audio_reference);
-          const fileBuffer = await fs.readFile(localPath);
-          arrayBuffer = fileBuffer.buffer.slice(fileBuffer.byteOffset, fileBuffer.byteOffset + fileBuffer.byteLength);
+        let buf: Buffer;
+        if (q.audio_reference.startsWith("/uploads/")) {
+          buf = await fs.readFile(path.join(process.cwd(), "public", q.audio_reference));
         } else {
-          const fullAudioUrl = q.audio_reference.startsWith('http') 
-            ? q.audio_reference 
+          const fullAudioUrl = q.audio_reference.startsWith("http")
+            ? q.audio_reference
             : (process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000") + q.audio_reference;
-          const response = await fetch(fullAudioUrl);
-          arrayBuffer = await response.arrayBuffer();
+          buf = Buffer.from(await (await fetch(fullAudioUrl)).arrayBuffer());
         }
-        audio_reference_base64 = Buffer.from(arrayBuffer).toString('base64');
+        audio_reference_base64 = buf.toString("base64");
       } catch (e) {
         console.error("Gagal mendownload audio soal untuk evaluasi AI:", e);
       }
     }
 
-    if (q.type === "MULTIPLE_CHOICE" || q.format === "MULTIPLE_CHOICE") {
-      // Tentukan benar/salah secara statis terlebih dahulu
-      const isCorrect = q.answer_key && studentAnswer.trim().toLowerCase() === q.answer_key.trim().toLowerCase();
-      score = isCorrect ? 10 : 0;
-      
-      // Panggil AI untuk memberikan penjelasan edukatif dan rekomendasi
-      const evalResult = await ai.evaluateQuestionDynamic({ ...q, image_base64, audio_reference_base64 }, studentAnswer);
-      ai_feedback = evalResult.feedback;
-    } else if (q.type === "SPEAKING") {
-      if (audioB64 || data.has_audio) {
-        score = 0; // pending
-        transcript = "[Sedang diproses oleh AI...]";
-        ai_feedback = "AI sedang melakukan analisis transkripsi audio Anda. Hasil akan segera tersedia di latar belakang.";
-      } else {
-        score = 0;
-        ai_feedback = "AI Error: Suara tidak terdeteksi. Pastikan mikrofon Anda berfungsi dengan baik.";
+    return { q, data, studentAnswer, timeSpent, audioB64, audio_url, isMC, image_base64, audio_reference_base64 };
+  });
+
+  const results = new Map<string, { score: number; ai_feedback: string; transcript: string | null }>();
+
+  // Feedback cadangan pilihan ganda kalau AI sedang sibuk, supaya siswa tetap dapat penjelasan
+  const mcFallback = (q: any, answer: string, correct: boolean) => {
+    const opt = (k: string) => (q as any)[`option_${k.toLowerCase()}`] as string | null;
+    const key = String(q.answer_key || "").trim().toUpperCase();
+    return correct
+      ? `✅ Jawaban kamu benar: ${key}${opt(key) ? ` (${opt(key)})` : ""}. Mantap, pertahankan ya!`
+      : `❌ Jawaban kamu ${answer ? `${answer.toUpperCase()}${opt(answer) ? ` (${opt(answer)})` : ""}` : "kosong"}, yang benar ${key}${opt(key) ? ` (${opt(key)})` : ""}. Coba review lagi materi ini ya.`;
+  };
+
+  // 2) Soal teks & pilihan ganda: dinilai SEKALIGUS dalam 1 panggilan AI
+  const textItems = prepared.filter((p) => p.q.type !== "SPEAKING");
+  const gradeText = async () => {
+    const batch = textItems.map((p) => {
+      const correct = p.isMC && !!p.q.answer_key && p.studentAnswer.trim().toLowerCase() === p.q.answer_key.trim().toLowerCase();
+      return {
+        id: p.q.id,
+        question: { ...p.q, image_base64: p.image_base64, audio_reference_base64: p.audio_reference_base64 },
+        studentAnswer: p.studentAnswer,
+        fixedScore: p.isMC ? (correct ? 10 : 0) : undefined,
+        correct,
+      };
+    });
+    let graded = new Map<string, { skor: number; feedback: string }>();
+    try {
+      graded = await ai.evaluateBatch(batch);
+    } catch (err) {
+      console.error("Penilaian sekaligus gagal, beralih ke per soal:", err);
+    }
+    // Soal yang belum dapat hasil (batch gagal / terlewat) dinilai satu per satu
+    const missing = batch.filter((b) => !graded.has(b.id));
+    await mapWithConcurrency(missing, 2, async (b) => {
+      if (b.fixedScore !== undefined) {
+        // pilihan ganda tidak perlu AI untuk skor; cukup feedback cadangan agar cepat
+        graded.set(b.id, { skor: b.fixedScore, feedback: mcFallback(b.question, b.studentAnswer, b.correct) });
+        return;
       }
-    } else {
-      // ESSAY, WRITING, LISTENING, READING yang berupa teks
-      const evalResult = await ai.evaluateQuestionDynamic({ ...q, image_base64, audio_reference_base64 }, studentAnswer);
-      score = evalResult.skor;
-      ai_feedback = evalResult.feedback;
+      const r = await ai.evaluateQuestionDynamic(b.question, b.studentAnswer);
+      graded.set(b.id, r);
+    });
+    for (const b of batch) {
+      const r = graded.get(b.id)!;
+      results.set(b.id, {
+        score: b.fixedScore !== undefined ? b.fixedScore : r.skor,
+        ai_feedback: r.feedback,
+        transcript: null,
+      });
     }
+  };
 
-    totalScore += score;
-    autoGradedQuestions++;
+  // 3) Soal Speaking: transkripsi + penilaian dalam 1 panggilan, berjalan BERSAMAAN dengan soal teks
+  const speakingItems = prepared.filter((p) => p.q.type === "SPEAKING");
+  const gradeSpeaking = () =>
+    mapWithConcurrency(speakingItems, 2, async (p) => {
+      if (!p.audioB64 && !p.data.has_audio) {
+        results.set(p.q.id, { score: 0, transcript: null, ai_feedback: "AI Error: Suara tidak terdeteksi. Pastikan mikrofon Anda berfungsi dengan baik." });
+        return;
+      }
+      if (!p.audioB64) {
+        results.set(p.q.id, { score: 0, transcript: "[Transkripsi gagal]", ai_feedback: "AI Error: Rekaman suara tidak terkirim. Coba rekam ulang ya." });
+        return;
+      }
+      const b64Index = p.audioB64.indexOf(";base64,");
+      const raw = b64Index !== -1 ? p.audioB64.substring(b64Index + 8) : p.audioB64;
+      const mime = p.audioB64.match(/^data:([^;]+);/)?.[1]?.split(";")[0];
+      try {
+        const r = await ai.evaluateSpeakingAudio(p.q, raw, mime);
+        results.set(p.q.id, { score: r.skor, transcript: r.transcript, ai_feedback: r.feedback });
+      } catch (err: any) {
+        console.error("Penilaian speaking gagal:", err);
+        const busy = isRateLimitError(err);
+        results.set(p.q.id, {
+          score: 0,
+          transcript: busy ? "[Gagal: Limit AI Tercapai]" : "[Transkripsi gagal]",
+          ai_feedback: busy
+            ? "Mohon maaf, sistem AI sedang penuh/sibuk. Tunggu sekitar 30 detik lalu kerjakan ulang kuis ini ya."
+            : "AI Error: Gagal memproses rekaman suara. Coba rekam ulang di tempat yang lebih tenang ya.",
+        });
+      }
+    });
 
-    if (audio_url === null && data.has_audio) {
-       ai_feedback = "AI Error: Gagal menyimpan rekaman suara ke server.";
-       score = 0;
-    } else if (q.type === "SPEAKING" && audio_url) {
-       pendingTranscriptions.push({ question_id: q.id, answer_key: q.answer_key, audio_url, audioB64 });
+  await Promise.all([gradeText(), gradeSpeaking()]);
+
+  const questionAttemptData = prepared.map((p) => {
+    const r = results.get(p.q.id) || { score: 0, ai_feedback: "Evaluasi tidak tersedia.", transcript: null };
+    let { score, ai_feedback } = r;
+    if (p.audio_url === null && p.data.has_audio && p.q.type !== "SPEAKING") {
+      ai_feedback = "AI Error: Gagal menyimpan rekaman suara ke server.";
+      score = 0;
     }
-
     return {
-      question_id: q.id,
-      student_answer: studentAnswer,
-      transcript: transcript,
-      time_spent_seconds: timeSpent,
-      audio_url: audio_url,
-      score: score,
-      ai_feedback: ai_feedback
+      question_id: p.q.id,
+      student_answer: p.studentAnswer,
+      transcript: r.transcript,
+      time_spent_seconds: p.timeSpent,
+      audio_url: p.audio_url,
+      score,
+      ai_feedback,
     };
   });
 
-  // Calculate percentage based only on auto-graded questions if there are any
-  const maxScore = autoGradedQuestions > 0 ? autoGradedQuestions * 10 : questions.length * 10;
+  const totalScore = questionAttemptData.reduce((sum, a) => sum + (a.score || 0), 0);
+  const maxScore = questions.length * 10;
   const finalScorePercentage = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
+  const resultScore = finalScorePercentage;
 
   const createdAttempt = await prisma.examAttempt.create({
     data: {
@@ -486,23 +530,7 @@ export async function submitExam(formData: FormData) {
         create: questionAttemptData
       }
     },
-    include: {
-      question_attempts: true
-    }
   });
-
-  // Launch transcription sequentially to prevent Next.js from dropping un-awaited promises
-  let resultScore = finalScorePercentage;
-  if (pendingTranscriptions.length > 0) {
-    try {
-      await processAudioTranscriptionBackground(createdAttempt.id, pendingTranscriptions, createdAttempt.question_attempts);
-      // Nilai akhir sudah dihitung ulang setelah soal Speaking dinilai AI, pakai nilai terbaru
-      const updated = await prisma.examAttempt.findUnique({ where: { id: createdAttempt.id }, select: { total_score: true } });
-      if (updated?.total_score != null) resultScore = updated.total_score;
-    } catch (err) {
-      console.error("Transcription failed:", err);
-    }
-  }
 
   // Record Activity Log
   try {
@@ -772,176 +800,3 @@ export async function getStudentAnalytics() {
 // Background Task for Audio Transcription
 
 
-async function processAudioTranscriptionBackground(
-  attemptId: string, 
-  pendingTranscriptions: { question_id: string, answer_key: string | null, audio_url: string, audioB64?: string | null }[],
-  createdQuestionAttempts: any[]
-) {
-  for (const pending of pendingTranscriptions) {
-    // 1. Find the question attempt id
-    const qa = createdQuestionAttempts.find(q => q.question_id === pending.question_id);
-    if (!qa) continue;
-
-    // Tambahkan delay kecil (2 detik) antar request untuk mencegah rate-limit Gemini API jika ada multiple file
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    try {
-      let base64Audio = "";
-      // Safari/iPhone merekam audio/mp4, Chrome audio/webm -> kirim mime yang sesuai ke Gemini
-      let audioMime = "audio/webm";
-      const mimeMatch = pending.audioB64?.match(/^data:([^;]+);/);
-      if (mimeMatch) audioMime = mimeMatch[1];
-      else if (pending.audio_url.endsWith(".mp4") || pending.audio_url.endsWith(".m4a")) audioMime = "audio/mp4";
-      else if (pending.audio_url.endsWith(".wav")) audioMime = "audio/wav";
-      else if (pending.audio_url.endsWith(".mp3")) audioMime = "audio/mpeg";
-
-      if (pending.audioB64) {
-        // Extract raw base64 if it has data URI prefix
-        const b64Index = pending.audioB64.indexOf(";base64,");
-        if (b64Index !== -1) {
-          base64Audio = pending.audioB64.substring(b64Index + 8);
-        } else {
-          base64Audio = pending.audioB64;
-        }
-      } else {
-        // Fallback: Read audio file from URL or local file system if base64 is not provided
-        let arrayBuffer: ArrayBuffer;
-        if (pending.audio_url.startsWith('/uploads/')) {
-          const localPath = path.join(process.cwd(), "public", pending.audio_url);
-          const fileBuffer = await fs.readFile(localPath);
-          arrayBuffer = fileBuffer.buffer.slice(fileBuffer.byteOffset, fileBuffer.byteOffset + fileBuffer.byteLength);
-        } else {
-          const fullAudioUrl = pending.audio_url.startsWith('http') 
-            ? pending.audio_url 
-            : (process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000") + pending.audio_url;
-          
-          const audioRes = await fetch(fullAudioUrl);
-          if (!audioRes.ok) {
-            throw new Error(`Failed to fetch audio from URL: ${fullAudioUrl}`);
-          }
-          arrayBuffer = await audioRes.arrayBuffer();
-        }
-        base64Audio = Buffer.from(arrayBuffer).toString("base64");
-      }
-
-      let transcriptText = "";
-      let isSuccess = false;
-      let score = 0;
-      let ai_feedback = "";
-
-      // 3. Call Gemini API for Transcription
-      // HuggingFace (Whisper) api-inference.huggingface.co diblokir/tidak bisa diakses dari server ini (ENOTFOUND).
-      // Oleh karena itu kita menggunakan Gemini Flash Latest yang sudah mendukung audio secara native.
-      const geminiApiKey = process.env.GEMINI_API_KEY;
-      if (geminiApiKey) {
-        try {
-          const genAI = new GoogleGenerativeAI(geminiApiKey);
-          const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
-          
-          const result = await withGeminiRetry(() => model.generateContent([
-            {
-              inlineData: {
-                data: base64Audio,
-                mimeType: audioMime
-              }
-            },
-            { text: "Tolong transkripsi audio ini secara akurat. Jika audio TIDAK mengandung bahasa Korea atau bukan bahasa Korea sama sekali, kembalikan HANYA teks: '[BUKAN_KOREA]'. Jika bahasa Korea, hanya berikan teks hasil transkripsinya saja dalam Hangeul, tanpa tambahan kata-kata lain dan tanpa menerjemahkan." }
-          ]));
-          
-          const text = result.response.text();
-          if (text) {
-            transcriptText = text.trim();
-            isSuccess = true;
-          }
-        } catch (e: any) {
-          console.error("Gemini Audio Transcription Error:", e);
-          const errMsg = e.message || "";
-          if (errMsg.includes("429") || errMsg.includes("Too Many Requests") || errMsg.includes("quota")) {
-             ai_feedback = "Mohon maaf, sistem AI sedang penuh/sibuk (Limit Akses Tercapai). Harap tunggu sekitar 15-30 detik sebelum mencoba soal berikutnya.";
-             transcriptText = "[Gagal: Limit AI Tercapai]";
-             isSuccess = false;
-          }
-        }
-      } else {
-        console.warn("GEMINI_API_KEY is missing in environment variables.");
-      }
-
-      // 4. Grade the transcription
-      if (isSuccess && transcriptText) {
-        if (transcriptText.includes("[BUKAN_KOREA]")) {
-          score = 0;
-          ai_feedback = "AI Speech Analysis: Suara terdeteksi bukan bahasa Korea atau tidak jelas. Harap gunakan bahasa Korea.";
-          transcriptText = "[Bukan bahasa Korea]";
-        } else {
-          // Fetch question data to pass to dynamic evaluator
-          const questionData = await prisma.question.findUnique({ where: { id: pending.question_id } });
-          
-          if (questionData) {
-            const ai = new AdaptEdAI(process.env.GEMINI_API_KEY || "");
-            const evalResult = await ai.evaluateQuestionDynamic(questionData, transcriptText);
-            
-            score = evalResult.skor;
-            ai_feedback = evalResult.feedback;
-          } else {
-            // Fallback if question not found
-            score = 8;
-            ai_feedback = "AI Speech Analysis: Transkripsi berhasil, namun data soal tidak ditemukan untuk dievaluasi lebih lanjut.";
-          }
-          transcriptText = `[AI Transcript] ${transcriptText}`;
-        }
-      } else {
-        // Fallback if API fails
-        score = 0;
-        if (!ai_feedback) {
-           ai_feedback = "AI Error: Gagal memproses transkripsi suara (Sistem sibuk atau kendala jaringan).";
-        }
-        if (!transcriptText || transcriptText === "") {
-           transcriptText = "[Transkripsi gagal]";
-        }
-      }
-
-      // 5. Update QuestionAttempt in DB
-      await prisma.questionAttempt.update({
-        where: { id: qa.id },
-        data: {
-          score,
-          ai_feedback,
-          transcript: transcriptText
-        }
-      });
-      
-    } catch (err) {
-      console.error("Error processing transcription for question", pending.question_id, err);
-      // Ensure the DB is updated to prevent infinite "Sedang diproses" loop
-      try {
-        await prisma.questionAttempt.update({
-          where: { id: qa.id },
-          data: {
-            score: 0,
-            ai_feedback: "AI Error: Gagal memproses transkripsi suara (Sistem sibuk atau file tidak valid).",
-            transcript: "[Transkripsi gagal]"
-          }
-        });
-      } catch (dbErr) {
-        console.error("Failed to update DB with transcription error state:", dbErr);
-      }
-    }
-  }
-
-  // 6. Recalculate Total Score for the Exam Attempt
-  try {
-    const allAttempts = await prisma.questionAttempt.findMany({
-      where: { exam_attempt_id: attemptId }
-    });
-    const totalAchieved = allAttempts.reduce((sum, a) => sum + (a.score || 0), 0);
-    const maxPossible = allAttempts.length * 10;
-    const finalScore = maxPossible > 0 ? Math.round((totalAchieved / maxPossible) * 100) : 0;
-
-    await prisma.examAttempt.update({
-      where: { id: attemptId },
-      data: { total_score: finalScore }
-    });
-  } catch (err) {
-    console.error("Error recalculating total score", err);
-  }
-}
