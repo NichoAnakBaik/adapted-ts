@@ -206,7 +206,7 @@ export default function Home() {
                     name="username"
                     required
                     className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-namsan-primary focus:border-namsan-primary transition-all text-sm"
-                    placeholder="Gunakan admin, pengajar, atau siswa"
+                    placeholder="Masukkan username"
                   />
                 </div>
                 <div>
@@ -234,9 +234,8 @@ export default function Home() {
                   {isLoggingIn ? "Memproses..." : "Masuk"}
                 </button>
                 
-                <p className="text-xs text-center text-gray-400 mt-6 leading-relaxed">
-                  Tip Dev: Login dengan username <b className="text-gray-600">admin</b>, <b className="text-gray-600">pengajar_dummy</b>, atau <b className="text-gray-600">siswa_dummy_1</b><br/>
-                  Password untuk semua akun: <b className="text-gray-600">password123</b>
+                <p className="text-xs text-center text-gray-500 mt-6 leading-relaxed bg-gray-50 border border-gray-100 rounded-xl px-4 py-3">
+                  Ingin mencoba AdaptEd? <b className="text-gray-700">Tanyakan akun demo kepada tim pembuat.</b>
                 </p>
               </form>
             </div>
