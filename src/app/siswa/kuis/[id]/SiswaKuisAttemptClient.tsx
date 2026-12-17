@@ -116,6 +116,7 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
   const [liveTranscript, setLiveTranscript] = useState("");
   const speechTextsRef = useRef<Record<string, string>>({});
   const [speechTexts, setSpeechTexts] = useState<Record<string, string>>({});
+  const [speechStatus, setSpeechStatus] = useState("");
 
   // Penghitung detik selama merekam + berhenti otomatis di batas maksimal
   useEffect(() => {
@@ -227,6 +228,7 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
       speechTextsRef.current = { ...speechTextsRef.current, [qId]: "" };
       setSpeechTexts(prev => ({ ...prev, [qId]: "" }));
       const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      setSpeechStatus(SR ? "menyiapkan…" : "tidak didukung browser ini (pakai Chrome)");
       if (SR) {
         try {
           const rec = new SR();
@@ -245,16 +247,31 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
             liveTextRef.current = full;
             setLiveTranscript(full);
           };
-          rec.onerror = () => {};
+          rec.onstart = () => setSpeechStatus("aktif, mendengarkan…");
+          rec.onerror = (ev: any) => {
+            const code = ev?.error || "unknown";
+            const label: Record<string, string> = {
+              "not-allowed": "izin mikrofon ditolak",
+              "service-not-allowed": "layanan pengenal suara diblokir browser",
+              "network": "butuh internet / layanan tidak terjangkau",
+              "no-speech": "tidak ada suara terdengar",
+              "audio-capture": "mikrofon dipakai aplikasi lain",
+              "aborted": "dihentikan",
+              "language-not-supported": "bahasa Korea tidak didukung",
+            };
+            setSpeechStatus(`error: ${label[code] || code} (${code})`);
+          };
           rec.onend = () => {
             const text = liveTextRef.current.trim();
+            setSpeechStatus((prev) => (prev.startsWith("error") ? prev : text ? "selesai, ucapan tertangkap ✓" : "selesai, tidak ada ucapan tertangkap"));
             speechTextsRef.current = { ...speechTextsRef.current, [qId]: text };
             setSpeechTexts(prev => ({ ...prev, [qId]: text }));
           };
           rec.start();
           recognitionRef.current = rec;
-        } catch {
+        } catch (e: any) {
           recognitionRef.current = null;
+          setSpeechStatus(`error saat mulai: ${e?.message || e}`);
         }
       }
 
@@ -562,6 +579,9 @@ export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exa
                     ? "Menyiapkan rekaman…"
                     : `Tekan tombol di bawah untuk mulai merekam (maksimal ${MAX_RECORD_SECONDS} detik).`}
                 </p>
+                {speechStatus && (
+                  <p className="text-xs text-gray-500 mb-3">Pengenal suara browser: {speechStatus}</p>
+                )}
                 {recordNotice && !isRecording && (
                   <p className="text-sm font-semibold text-orange-600 mb-4 max-w-sm mx-auto" role="alert">{recordNotice}</p>
                 )}
