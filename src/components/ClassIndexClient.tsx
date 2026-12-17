@@ -80,10 +80,11 @@ export default function ClassIndexClient({
       bgCardIcon: "bg-orange-50",
       textCardIcon: "text-orange-600",
       borderHover: "hover:border-namsan-primary",
-      btnBg: "bg-namsan-soft",
-      btnHover: "hover:bg-namsan-primary",
-      btnText: "text-namsan-primary",
-      btnTextHover: "hover:text-white"
+      // Kuning solid + teks gelap: kontras cukup di HP (sebelumnya kuning di atas kuning muda, terlihat seperti nonaktif)
+      btnBg: "bg-namsan-primary",
+      btnHover: "hover:bg-namsan-secondary",
+      btnText: "text-namsan-dark",
+      btnTextHover: "hover:text-namsan-dark"
     },
     indigo: {
       bgLight: "bg-indigo-50",
