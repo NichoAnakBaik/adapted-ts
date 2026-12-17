@@ -3,7 +3,9 @@ import SiswaUjianClient from "../../SiswaUjianClient";
 import { getAvailableFinalExams } from "@/app/actions/siswa";
 import { prisma } from "@/lib/prisma";
 
+import { lockForDemoGuest } from "@/lib/demoGuard";
 export default async function SiswaUjianKelasPage({ params }: { params: Promise<{ class_id: string }> }) {
+  await lockForDemoGuest();
   const resolvedParams = await params;
   
   // Fetch only final exams for this specific class

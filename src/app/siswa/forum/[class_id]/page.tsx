@@ -7,7 +7,9 @@ import { getSession } from "@/lib/auth";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 
+import { lockForDemoGuest } from "@/lib/demoGuard";
 export default async function SiswaClassForumPage({ params }: { params: Promise<{ class_id: string }> }) {
+  await lockForDemoGuest();
   const { class_id } = await params;
   const session = await getSession();
   if (!session) redirect("/?login=true");

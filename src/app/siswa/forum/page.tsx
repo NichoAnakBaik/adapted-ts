@@ -5,7 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 
+import { lockForDemoGuest } from "@/lib/demoGuard";
 export default async function SiswaForumSelectionPage() {
+  await lockForDemoGuest();
   const session = await getSession();
   if (!session || session.user.role !== "SISWA") redirect("/?login=true");
 

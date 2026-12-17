@@ -5,7 +5,9 @@ import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import ClassIndexClient from "@/components/ClassIndexClient";
 
+import { lockForDemoGuest } from "@/lib/demoGuard";
 export default async function SiswaUjianIndexPage() {
+  await lockForDemoGuest();
   const session = await getSession();
   if (!session || session.user.role !== "SISWA") redirect("/?login=true");
 
