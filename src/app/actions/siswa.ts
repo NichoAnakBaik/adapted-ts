@@ -438,8 +438,11 @@ export async function submitExam(formData: FormData) {
       };
     });
     let graded = new Map<string, { skor: number; feedback: string }>();
+    // Mode cepat (env AI_MC_FEEDBACK=off): pilihan ganda langsung dinilai dari kunci tanpa AI
+    const skipMcAi = (process.env.AI_MC_FEEDBACK || "").toLowerCase() === "off";
+    const forAi = skipMcAi ? batch.filter((b) => b.fixedScore === undefined) : batch;
     try {
-      graded = await ai.evaluateBatch(batch);
+      if (forAi.length) graded = await ai.evaluateBatch(forAi);
     } catch (err) {
       console.error("Penilaian sekaligus gagal, beralih ke per soal:", err);
     }
