@@ -368,6 +368,9 @@ export async function submitExam(formData: FormData) {
 
   const ai = new AdaptEdAI(process.env.GEMINI_API_KEY || "");
   const isDemo = isDemoGuest(session.user.username);
+  // Batas waktu total penilaian (Vercel memotong di 60 detik): sisakan waktu untuk simpan ke database
+  const gradingDeadline = Date.now() + 45000;
+  const timeLeft = () => gradingDeadline - Date.now();
 
   // 1) Siapkan data tiap soal: simpan rekaman, unduh gambar/audio soal (paralel, tanpa AI)
   const prepared = await mapWithConcurrency(questions, 4, async (q) => {
@@ -469,6 +472,11 @@ export async function submitExam(formData: FormData) {
         graded.set(b.id, { skor: b.fixedScore, feedback: mcFallback(b.question, b.studentAnswer, b.correct) });
         return;
       }
+      // Waktu hampir habis -> nilai otomatis dari kunci supaya siswa tetap dapat hasil
+      if (timeLeft() < 22000) {
+        graded.set(b.id, gradeTextLocally(b.question, b.studentAnswer));
+        return;
+      }
       const r = await ai.evaluateQuestionDynamic(b.question, b.studentAnswer);
       graded.set(b.id, r);
     });
@@ -485,7 +493,8 @@ export async function submitExam(formData: FormData) {
   // 3) Soal Speaking: transkripsi + penilaian dalam 1 panggilan, berjalan BERSAMAAN dengan soal teks
   const speakingItems = prepared.filter((p) => p.q.type === "SPEAKING");
   // Mode demo: model ringan + batas jumlah penilaian Speaking per akun tamu
-  const speakingAi = isDemo ? new AdaptEdAI(process.env.GEMINI_API_KEY || "", DEMO_GEMINI_MODEL) : ai;
+  const speakingAi = isDemo ? new AdaptEdAI(process.env.GEMINI_API_KEY || "", DEMO_GEMINI_MODEL, 18000) : new AdaptEdAI(process.env.GEMINI_API_KEY || "", undefined, 20000);
+  const speakingFallbackAi = new AdaptEdAI(process.env.GEMINI_API_KEY || "", undefined, 18000);
   let demoSpeakingLeft = Infinity;
   if (isDemo && speakingItems.length) {
     const used = await prisma.questionAttempt.count({
@@ -518,11 +527,13 @@ export async function submitExam(formData: FormData) {
       try {
         let r;
         try {
-          r = await speakingAi.evaluateSpeakingAudio(p.q, raw, mime);
+          // Mode demo: 1 percobaan model ringan; akun biasa: model utama + 1 kali ulang bila limit
+          r = await speakingAi.evaluateSpeakingAudio(p.q, raw, mime, isDemo ? 0 : 1);
         } catch (e) {
-          // Model demo tidak tersedia -> pakai model utama
-          if (!isDemo || isRateLimitError(e)) throw e;
-          r = await ai.evaluateSpeakingAudio(p.q, raw, mime);
+          // Model demo gagal/lambat/tidak tersedia -> coba sekali dengan model utama bila waktu masih cukup
+          if (!isDemo || DEMO_GEMINI_MODEL === GEMINI_MODEL || timeLeft() < 20000) throw e;
+          console.warn("Model demo gagal, mencoba model utama:", e);
+          r = await speakingFallbackAi.evaluateSpeakingAudio(p.q, raw, mime, 0);
         }
         results.set(p.q.id, { score: r.skor, transcript: r.transcript, ai_feedback: r.feedback });
       } catch (err: any) {
@@ -535,7 +546,8 @@ export async function submitExam(formData: FormData) {
           : /mime|unsupported|invalid argument|400/i.test(msg) ? "format audio tidak bisa dibaca AI"
           : /blocked|SAFETY/i.test(msg) ? "respons AI diblokir filter keamanan"
           : /JSON/i.test(msg) ? "balasan AI tidak sesuai format"
-          : /timeout|ETIMEDOUT|aborted|fetch failed/i.test(msg) ? "koneksi ke AI terputus"
+          : /timeout|timed out|ETIMEDOUT|abort/i.test(msg) ? "AI terlalu lama merespons"
+          : /fetch failed|ECONNRESET|ENOTFOUND|network/i.test(msg) ? "koneksi ke AI terputus"
           : "kendala tidak dikenal";
         results.set(p.q.id, {
           score: 0,
