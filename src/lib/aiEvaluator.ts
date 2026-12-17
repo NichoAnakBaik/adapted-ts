@@ -78,14 +78,14 @@ export class AdaptEdAI {
   private visionModel: any;
   private jsonModel: any;
 
-  constructor(geminiApiKey?: string) {
+  constructor(geminiApiKey?: string, modelName: string = GEMINI_MODEL) {
     if (geminiApiKey) {
       const genAI = new GoogleGenerativeAI(geminiApiKey);
       // Menggunakan gemini-flash-latest karena model terbaru mendukung multimodal
-      this.llmModel = genAI.getGenerativeModel({ model: GEMINI_MODEL });
-      this.visionModel = genAI.getGenerativeModel({ model: GEMINI_MODEL });
+      this.llmModel = genAI.getGenerativeModel({ model: modelName });
+      this.visionModel = genAI.getGenerativeModel({ model: modelName });
       // Model khusus penilaian: balasan dipaksa JSON supaya tidak gagal parsing
-      this.jsonModel = genAI.getGenerativeModel({ model: GEMINI_MODEL, generationConfig: { responseMimeType: "application/json" } });
+      this.jsonModel = genAI.getGenerativeModel({ model: modelName, generationConfig: { responseMimeType: "application/json" } });
     }
   }
 

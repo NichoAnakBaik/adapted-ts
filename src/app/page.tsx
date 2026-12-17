@@ -4,12 +4,32 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Brain, Layers, Award, ExternalLink, LogIn, X } from 'lucide-react';
-import { loginAction } from "@/app/actions/auth";
+import { loginAction, demoLoginAction } from "@/app/actions/auth";
+
+const DEMO_LOGIN_ENABLED = (process.env.NEXT_PUBLIC_DEMO_LOGIN || "").toLowerCase() !== "off";
 
 export default function Home() {
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isDemoLoading, setIsDemoLoading] = useState(false);
+
+  async function handleDemoLogin() {
+    setIsDemoLoading(true);
+    setLoginError(null);
+    try {
+      const result = await demoLoginAction();
+      if (result?.error) {
+        setLoginError(result.error);
+        setIsDemoLoading(false);
+      } else if (result?.redirectUrl) {
+        window.location.href = result.redirectUrl;
+      }
+    } catch {
+      setLoginError("Terjadi kesalahan pada server.");
+      setIsDemoLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -233,6 +253,23 @@ export default function Home() {
                 >
                   {isLoggingIn ? "Memproses..." : "Masuk"}
                 </button>
+
+                {DEMO_LOGIN_ENABLED && (
+                  <>
+                    <div className="flex items-center gap-3 text-xs font-bold text-gray-400">
+                      <span className="h-px flex-1 bg-gray-200" /> ATAU <span className="h-px flex-1 bg-gray-200" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDemoLogin}
+                      disabled={isDemoLoading || isLoggingIn}
+                      className="w-full bg-namsan-primary hover:bg-[#ffb732] text-gray-900 font-bold py-3.5 px-4 rounded-xl shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-base"
+                    >
+                      {isDemoLoading ? "Menyiapkan demo..." : "⚡ Coba Demo Cepat (tanpa login)"}
+                    </button>
+                    <p className="text-xs text-center text-gray-400 -mt-2">Langsung coba kuis Reading, Listening, Writing &amp; Speaking</p>
+                  </>
+                )}
                 
                 <p className="text-xs text-center text-gray-500 mt-6 leading-relaxed bg-gray-50 border border-gray-100 rounded-xl px-4 py-3">
                   Ingin mencoba AdaptEd? <b className="text-gray-700">Tanyakan akun demo kepada tim pembuat.</b>
