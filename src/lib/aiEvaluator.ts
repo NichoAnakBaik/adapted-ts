@@ -1,6 +1,33 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import stringSimilarity from "string-similarity";
 
+/**
+ * Nama model Gemini yang dipakai di seluruh aplikasi.
+ * Model "gemini-1.5-*" sudah dihentikan Google, jadi default memakai alias terbaru.
+ * Bisa diganti lewat env GEMINI_MODEL tanpa mengubah kode.
+ */
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-flash-latest";
+
+export function isRateLimitError(e: any): boolean {
+  const msg = String(e?.message || e || "");
+  return msg.includes("429") || msg.includes("Too Many Requests") || msg.includes("quota") || msg.includes("RESOURCE_EXHAUSTED");
+}
+
+/** Jalankan panggilan Gemini dengan retry otomatis saat kena limit (429). */
+export async function withGeminiRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
+  let attempt = 0;
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (attempt >= retries || !isRateLimitError(e)) throw e;
+      attempt++;
+      await new Promise((r) => setTimeout(r, 4000 * attempt));
+    }
+  }
+}
+
 export class AdaptEdAI {
   private llmModel: any;
   private visionModel: any;
@@ -9,8 +36,8 @@ export class AdaptEdAI {
     if (geminiApiKey) {
       const genAI = new GoogleGenerativeAI(geminiApiKey);
       // Menggunakan gemini-flash-latest karena model terbaru mendukung multimodal
-      this.llmModel = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
-      this.visionModel = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
+      this.llmModel = genAI.getGenerativeModel({ model: GEMINI_MODEL });
+      this.visionModel = genAI.getGenerativeModel({ model: GEMINI_MODEL });
     }
   }
 
@@ -35,7 +62,7 @@ export class AdaptEdAI {
       Evaluasi jawaban siswa berdasarkan detail soal berikut:
       
       - Teks Soal: ${questionData.question_text || "Tidak ada teks"}
-      - Tipe Soal: ${questionData.type} (MULTIPLE_CHOICE / ESSAY / READING / LISTENING / SPEAKING)
+      - Tipe Soal: ${questionData.type} (MULTIPLE_CHOICE / WRITING / READING / LISTENING / SPEAKING)
       - Kunci Jawaban Resmi: ${questionData.answer_key || "Tidak tersedia"}
       - Jawaban Siswa: "${studentAnswer}"
 
@@ -83,7 +110,7 @@ export class AdaptEdAI {
         });
       }
 
-      result = await this.llmModel.generateContent(contentParts);
+      result = await withGeminiRetry<any>(() => this.llmModel.generateContent(contentParts));
       const response = await result.response;
       let text = response.text().trim();
       
@@ -110,8 +137,7 @@ export class AdaptEdAI {
     } catch (error: any) {
       console.error("AI Evaluation Error:", error);
       
-      const errMsg = error.message || "";
-      if (errMsg.includes("429") || errMsg.includes("Too Many Requests") || errMsg.includes("quota")) {
+      if (isRateLimitError(error)) {
         return {
           skor: 0,
           feedback: "Mohon maaf, sistem AI sedang penuh/sibuk (Limit Akses Tercapai). Harap tunggu sekitar 15-30 detik sebelum mencoba soal berikutnya.",

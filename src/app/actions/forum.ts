@@ -2,10 +2,13 @@
 
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { canAccessClass } from "@/lib/access";
 
 export async function getClassForum(classId: string) {
   const session = await getSession();
   if (!session) return null;
+  // Hanya anggota kelas (siswa terdaftar, pengajar kelas, atau admin) yang boleh membuka forum
+  if (!(await canAccessClass(session, classId))) return null;
 
   // Find or create the default forum for this class
   let forum = await prisma.forum.findFirst({
@@ -53,7 +56,15 @@ export async function getClassForum(classId: string) {
 
 export async function postMessage(forumId: string, message: string, parentId?: string) {
   const session = await getSession();
-  if (!session || !message.trim()) return { error: "Pesan tidak valid" };
+  if (!session || !message?.trim()) return { error: "Pesan tidak valid" };
+  if (message.length > 5000) return { error: "Pesan terlalu panjang (maks. 5000 karakter)" };
+
+  const forum = await prisma.forum.findUnique({ where: { id: forumId }, select: { class_id: true } });
+  if (!forum || !(await canAccessClass(session, forum.class_id))) return { error: "Akses ditolak" };
+  if (parentId) {
+    const parent = await prisma.forumMessage.findUnique({ where: { id: parentId }, select: { forum_id: true } });
+    if (!parent || parent.forum_id !== forumId) return { error: "Pesan yang dibalas tidak ditemukan" };
+  }
 
   const newMessage = await prisma.forumMessage.create({
     data: {
@@ -85,7 +96,7 @@ export async function postMessage(forumId: string, message: string, parentId?: s
   const { createNotificationsForUsers } = await import("./notification");
   
   // Base recipients: everyone in class except sender
-  const studentIds = newMessage.forum.class.enrollments.map((e: any) => e.student_id);
+  const studentIds = newMessage.forum.class.enrollments.filter((e: any) => e.status === "APPROVED").map((e: any) => e.student_id);
   const teacherId = newMessage.forum.class.teacher_id;
   const allUserIds = [...studentIds];
   if (teacherId) allUserIds.push(teacherId);
@@ -103,9 +114,11 @@ export async function postMessage(forumId: string, message: string, parentId?: s
   const mentionedUsernames = matches.map(m => m[1]);
 
   if (mentionedUsernames.length > 0) {
-    const mentionedUsers = await prisma.user.findMany({
+    // Hanya user yang memang anggota kelas ini yang dikirimi notifikasi mention
+    const memberIds = new Set([...studentIds, ...(teacherId ? [teacherId] : [])]);
+    const mentionedUsers = (await prisma.user.findMany({
       where: { username: { in: mentionedUsernames } }
-    });
+    })).filter(u => memberIds.has(u.id));
     
     const mentionedUserIds = mentionedUsers.map(u => u.id).filter(id => id !== session.user.id);
     
@@ -174,6 +187,8 @@ export async function toggleForumReaction(messageId: string, emoji: string) {
     include: { forum: true } 
   });
   if (!message) return { error: "Pesan tidak ditemukan" };
+  if (!(await canAccessClass(session, message.forum.class_id))) return { error: "Akses ditolak" };
+  if (!emoji || emoji.length > 16) return { error: "Reaksi tidak valid" };
 
   let reactionsObj: Record<string, string[]> = {};
   if (message.reactions) {

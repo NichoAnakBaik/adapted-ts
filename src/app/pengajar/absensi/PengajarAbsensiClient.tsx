@@ -58,10 +58,16 @@ export default function PengajarAbsensiClient({ classes }: { classes: any[] }) {
       fd.append("description", editData.description);
       const res = await updateAttendanceSession(s.id, fd);
       
+      if ("error" in res && res.error) {
+        alert(res.error);
+        setSavingEdit(false);
+        return;
+      }
+
       setEditingSession(null);
       await loadSessions();
 
-      if (res.quizGenerated) {
+      if ("quizGenerated" in res && res.quizGenerated) {
         alert("Sesi absensi berhasil diperbarui. 🎉 Kuis latihan harian AI telah otomatis dibuat berdasarkan materi yang Anda masukkan!");
       }
     } catch (e) {

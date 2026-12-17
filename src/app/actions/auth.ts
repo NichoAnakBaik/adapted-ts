@@ -51,7 +51,7 @@ export async function loginAction(formData: FormData) {
 
 export async function logoutAction() {
   const session = await getSession();
-  if (session && session.user.role === "SISWA") {
+  if (session?.user?.role === "SISWA") {
     await prisma.studentActivityLog.create({
       data: {
         student_id: session.user.id,
@@ -69,15 +69,20 @@ export async function signupAction(formData: FormData) {
   const nama_lengkap = formData.get("nama_lengkap") as string;
   const username = formData.get("username") as string;
   const password = formData.get("password") as string;
-  const role = formData.get("role") as "ADMIN" | "PENGAJAR" | "SISWA";
+  // Pendaftaran publik SELALU sebagai SISWA. Akun ADMIN/PENGAJAR hanya dibuat oleh Admin
+  // lewat menu Manajemen User, supaya orang luar tidak bisa mendaftar sebagai Admin.
+  const role = "SISWA" as const;
 
-  if (!nama_lengkap || !username || !password || !role) {
+  if (!nama_lengkap?.trim() || !username?.trim() || !password) {
     return { error: "Semua kolom harus diisi" };
+  }
+  if (password.length < 6) {
+    return { error: "Password minimal 6 karakter" };
   }
 
   // Check if username already exists
   const existingUser = await prisma.user.findUnique({
-    where: { username },
+    where: { username: username.trim() },
   });
 
   if (existingUser) {
@@ -90,8 +95,8 @@ export async function signupAction(formData: FormData) {
   // Create user
   const newUser = await prisma.user.create({
     data: {
-      nama_lengkap,
-      username,
+      nama_lengkap: nama_lengkap.trim(),
+      username: username.trim(),
       password: passwordHash,
       role,
     },

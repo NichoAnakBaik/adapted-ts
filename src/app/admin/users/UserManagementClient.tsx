@@ -20,6 +20,10 @@ export default function UserManagementPage({ initialUsers }: { initialUsers: any
   const handleDelete = async (id: string) => {
     if (!confirm("Yakin ingin menghapus pengguna ini?")) return;
     const res = await deleteUser(id);
+    if ("error" in res && res.error) {
+      alert(res.error);
+      return;
+    }
     if (res.success) {
       setUsers(users.filter((u) => u.id !== id));
     }
