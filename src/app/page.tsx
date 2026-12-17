@@ -272,7 +272,7 @@ export default function Home() {
                 )}
                 
                 <p className="text-xs text-center text-gray-500 mt-6 leading-relaxed bg-gray-50 border border-gray-100 rounded-xl px-4 py-3">
-                  Ingin mencoba AdaptEd? <b className="text-gray-700">Tanyakan akun demo kepada tim pembuat.</b>
+                  Mau coba versi lengkap dengan AI penuh? <b className="text-gray-700">Datangi booth kami di {process.env.NEXT_PUBLIC_DEMO_BOOTH || "Lobby Gedung E"}</b> dan minta akun demo ke tim kami. 🎪
                 </p>
               </form>
             </div>

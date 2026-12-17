@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 // Penilaian AI (termasuk Speaking) berjalan di server action halaman ini; beri waktu cukup di Vercel
 export const maxDuration = 60;
 import { getSession } from "@/lib/auth";
+import { isDemoGuest, DEMO_BOOTH_LOCATION } from "@/lib/demo";
 
 export default async function SiswaKuisAttemptPage({ params, searchParams }: { params: Promise<{ id: string }>, searchParams?: Promise<{ retake?: string }> }) {
   const { id } = await params;
@@ -32,5 +33,5 @@ export default async function SiswaKuisAttemptPage({ params, searchParams }: { p
     notFound();
   }
 
-  return <SiswaKuisAttemptClient exam={exam} />;
+  return <SiswaKuisAttemptClient exam={exam} demoBooth={isDemoGuest(session?.user?.username) ? DEMO_BOOTH_LOCATION : null} />;
 }

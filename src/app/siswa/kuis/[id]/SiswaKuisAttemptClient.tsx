@@ -7,7 +7,7 @@ import { submitExam } from "@/app/actions/siswa";
 import { KoreanInput, KoreanTextarea } from "@/components/KoreanInput";
 import { AudioPlayer } from "@/components/AudioPlayer";
 
-export default function SiswaKuisAttemptClient({ exam }: { exam: any }) {
+export default function SiswaKuisAttemptClient({ exam, demoBooth = null }: { exam: any; demoBooth?: string | null }) {
   const [currentQIndex, setCurrentQIndex] = useState(0);
   
   // Data tracking
@@ -268,6 +268,15 @@ export default function SiswaKuisAttemptClient({ exam }: { exam: any }) {
           <Link href={exam.is_final ? `/siswa/ujian/${exam.id}/hasil` : `/siswa/kuis/${exam.id}/hasil`} className="bg-namsan-text hover:bg-namsan-text/90 text-white font-bold py-3 px-8 rounded-xl transition-colors">
             Cek Hasil Jawaban
           </Link>
+
+          {demoBooth && (
+            <div className="mt-8 w-full rounded-2xl border-2 border-dashed border-namsan-primary bg-yellow-50 px-6 py-5">
+              <p className="text-lg font-bold text-namsan-text">🎪 Mau coba versi lengkap?</p>
+              <p className="text-sm text-gray-600 mt-1">
+                Di demo cepat ini AI dibuat ringkas. Datangi <b>booth kami di {demoBooth}</b> untuk mencoba feedback AI penuh, analitik K-Means, dan fitur lainnya!
+              </p>
+            </div>
+          )}
         </div>
       </div>
     );

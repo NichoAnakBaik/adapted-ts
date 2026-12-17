@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { AdaptEdAI, GEMINI_MODEL, withGeminiRetry, isRateLimitError } from "@/lib/aiEvaluator";
 import { ACTIVE_ENROLLMENT, getUserFullName } from "@/lib/access";
-import { isDemoGuest, gradeTextLocally, demoRecommendation, demoAnalyticsReport, DEMO_GEMINI_MODEL, DEMO_SPEAKING_LIMIT } from "@/lib/demo";
+import { isDemoGuest, gradeTextLocally, demoRecommendation, demoAnalyticsReport, DEMO_GEMINI_MODEL, DEMO_SPEAKING_LIMIT, DEMO_BOOTH_INVITE } from "@/lib/demo";
 import { redirect } from "next/navigation";
 import { saveUploadedFile, saveBase64File } from "@/lib/upload";
 import fs from "fs/promises";
@@ -510,7 +510,7 @@ export async function submitExam(formData: FormData) {
         results.set(p.q.id, {
           score: 0,
           transcript: "[Batas demo tercapai]",
-          ai_feedback: `⚡ Mode Demo Cepat dibatasi ${DEMO_SPEAKING_LIMIT} penilaian Speaking per pengunjung agar semua orang kebagian. Untuk mencoba lebih banyak, tanyakan akun demo ke tim pembuat ya!`,
+          ai_feedback: `⚡ Mode Demo Cepat dibatasi ${DEMO_SPEAKING_LIMIT} penilaian Speaking per pengunjung agar semua orang kebagian. ${DEMO_BOOTH_INVITE}`,
         });
         return;
       }

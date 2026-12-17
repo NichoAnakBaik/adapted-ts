@@ -17,6 +17,9 @@ export const DEMO_CLASS_PREFIX = "[DEMO]";
 export const DEMO_SPEAKING_LIMIT = 6;
 /** Model Gemini ringan untuk mode demo (bisa diganti lewat env GEMINI_DEMO_MODEL). */
 export const DEMO_GEMINI_MODEL = process.env.GEMINI_DEMO_MODEL || "gemini-2.5-flash-lite";
+/** Lokasi booth pameran (bisa diganti lewat env NEXT_PUBLIC_DEMO_BOOTH). */
+export const DEMO_BOOTH_LOCATION = process.env.NEXT_PUBLIC_DEMO_BOOTH || "Lobby Gedung E";
+export const DEMO_BOOTH_INVITE = `Mau coba versi lengkap dengan AI penuh? Datangi booth kami di ${DEMO_BOOTH_LOCATION}! 🎪`;
 
 export function isDemoGuest(username?: string | null): boolean {
   return !!username && username.startsWith(DEMO_GUEST_PREFIX);
@@ -35,7 +38,7 @@ const hasHangul = (t: string) => /[\u3131-\uD79D]/.test(t);
 export function gradeTextLocally(q: { answer_key: string | null }, studentAnswer: string): { skor: number; feedback: string } {
   const answer = (studentAnswer || "").trim();
   const keyRaw = (q.answer_key || "").trim();
-  const tag = "\n\n⚡ Mode Demo Cepat: dinilai otomatis. Di versi lengkap, AI memberi koreksi tata bahasa yang detail.";
+  const tag = `\n\n⚡ Mode Demo Cepat: dinilai otomatis. Di versi lengkap, AI memberi koreksi tata bahasa yang detail. ${DEMO_BOOTH_INVITE}`;
   if (!answer) return { skor: 0, feedback: "Jawaban masih kosong. Coba tulis jawabanmu dulu ya!" + tag };
 
   const openEnded = /^contoh\s*:/i.test(keyRaw);
@@ -73,7 +76,7 @@ export function gradeTextLocally(q: { answer_key: string | null }, studentAnswer
 /** Rekomendasi dashboard untuk akun tamu (tanpa memanggil AI). */
 export function demoRecommendation(masteryPercentage: number, weakPointName: string): string {
   const praise = masteryPercentage >= 80 ? "Keren banget, nilaimu sudah tinggi! 🔥" : masteryPercentage >= 60 ? "Lumayan banget untuk percobaan pertama! 👏" : "Awal yang bagus, semua orang mulai dari sini! 🌱";
-  return `${praise} Rata-rata nilaimu ${masteryPercentage}% dan skill yang paling perlu dilatih adalah **${weakPointName}**. Coba kerjakan lagi kuis *Coba Cepat* yang lain, lalu lihat bagaimana grafik mastery 4 skill kamu langsung berubah. 화이팅! 💪\n\n_⚡ Mode Demo Cepat: rekomendasi ini disusun otomatis. Di versi lengkap, AI membuat rekomendasi personal dari seluruh riwayat belajarmu._`;
+  return `${praise} Rata-rata nilaimu ${masteryPercentage}% dan skill yang paling perlu dilatih adalah **${weakPointName}**. Coba kerjakan lagi kuis *Coba Cepat* yang lain, lalu lihat bagaimana grafik mastery 4 skill kamu langsung berubah. 화이팅! 💪\n\n_⚡ Mode Demo Cepat: rekomendasi ini disusun otomatis. Di versi lengkap, AI membuat rekomendasi personal dari seluruh riwayat belajarmu. ${DEMO_BOOTH_INVITE}_`;
 }
 
 /** Laporan analitik untuk akun tamu (tanpa memanggil AI). */
@@ -89,5 +92,5 @@ AdaptEd mencatat nilai, durasi, dan jam belajarmu untuk menemukan pola belajar y
 2. Coba materi rekomendasi sistem: **${recommendedModule || "kuis Coba Cepat berikutnya"}**.
 3. Latih Speaking 5 menit setiap hari dengan meniru (shadowing) kalimat sapaan.
 
-_⚡ Mode Demo Cepat: laporan ini disusun otomatis. Di versi lengkap, AI menulis laporan akademik personal untukmu._`;
+_⚡ Mode Demo Cepat: laporan ini disusun otomatis. Di versi lengkap, AI menulis laporan akademik personal untukmu. ${DEMO_BOOTH_INVITE}_`;
 }
