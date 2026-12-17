@@ -22,7 +22,8 @@ export default function DashboardLayoutClient({
   }, [pathname]);
 
   return (
-    <div className="h-screen flex bg-namsan-bg font-sans overflow-hidden relative">
+    // h-dvh: tinggi layar yang benar-benar terlihat di HP (100vh ikut menghitung area bilah alamat browser)
+    <div className="h-dvh flex bg-namsan-bg font-sans overflow-hidden relative">
       {/* Mobile Overlay */}
       {isSidebarOpen && (
         <div
@@ -41,7 +42,7 @@ export default function DashboardLayoutClient({
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
+      <div className="flex-1 flex flex-col h-dvh overflow-hidden min-w-0">
         {/* Topbar Wrapper */}
         <div className="flex items-center bg-white border-b border-gray-200 shrink-0 h-16 w-full relative z-40 px-4 lg:px-0">
           <button
@@ -57,7 +58,7 @@ export default function DashboardLayoutClient({
         </div>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-8">
+        <main className="flex-1 overflow-y-auto overscroll-contain p-4 md:p-8">
           {children}
         </main>
       </div>
