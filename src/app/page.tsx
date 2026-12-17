@@ -21,6 +21,7 @@ export default function Home() {
       const result = await demoLoginAction();
       if (result?.error) {
         setLoginError(result.error);
+        setShowLoginModal(true);
         setIsDemoLoading(false);
       } else if (result?.redirectUrl) {
         window.location.href = result.redirectUrl;
@@ -83,17 +84,30 @@ export default function Home() {
           <h1 className="text-5xl md:text-7xl font-extrabold text-gray-900 mb-6 tracking-tight">
             Selamat Datang di <span className="text-red-500">AdaptEd</span>
           </h1>
-          <p className="text-xl md:text-2xl text-gray-600 font-medium mb-12 max-w-3xl mx-auto leading-relaxed">
+          <p className="text-lg md:text-2xl text-gray-600 font-medium mb-8 md:mb-12 max-w-3xl mx-auto leading-relaxed">
             Platform Pembelajaran Bahasa Korea Adaptif Berbasis AI Case Study: Namsan Course.
           </p>
-          <div className="flex justify-center">
+          <div className="flex flex-col sm:flex-row justify-center items-center gap-3 sm:gap-4">
             <button 
               onClick={() => setShowLoginModal(true)}
               className="bg-namsan-primary hover:bg-namsan-secondary text-namsan-dark font-bold text-base md:text-lg px-8 md:px-10 py-3 md:py-4 rounded-full shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex items-center gap-3 w-full sm:w-auto justify-center"
             >
               Masuk Belajar <LogIn className="w-5 h-5 md:w-6 md:h-6" />
             </button>
+            {DEMO_LOGIN_ENABLED && (
+              <button
+                type="button"
+                onClick={handleDemoLogin}
+                disabled={isDemoLoading}
+                className="bg-gray-900 hover:bg-black text-white font-bold text-base md:text-lg px-8 md:px-10 py-3 md:py-4 rounded-full shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex items-center gap-2 w-full sm:w-auto justify-center disabled:opacity-60"
+              >
+                {isDemoLoading ? "Menyiapkan demo..." : "⚡ Coba Demo Cepat"}
+              </button>
+            )}
           </div>
+          {DEMO_LOGIN_ENABLED && (
+            <p className="mt-4 text-sm text-gray-600 font-medium">Tanpa login • langsung coba kuis Reading, Listening, Writing &amp; Speaking</p>
+          )}
         </div>
       </section>
 
@@ -265,9 +279,9 @@ export default function Home() {
                       disabled={isDemoLoading || isLoggingIn}
                       className="w-full bg-namsan-primary hover:bg-[#ffb732] text-gray-900 font-bold py-3.5 px-4 rounded-xl shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-base"
                     >
-                      {isDemoLoading ? "Menyiapkan demo..." : "⚡ Coba Demo Cepat (tanpa login)"}
+                      {isDemoLoading ? "Menyiapkan demo..." : "⚡ Coba Demo Cepat"}
                     </button>
-                    <p className="text-xs text-center text-gray-400 -mt-2">Langsung coba kuis Reading, Listening, Writing &amp; Speaking</p>
+                    <p className="text-xs text-center text-gray-400 -mt-2">Tanpa login • langsung coba kuis Reading, Listening, Writing &amp; Speaking</p>
                   </>
                 )}
                 

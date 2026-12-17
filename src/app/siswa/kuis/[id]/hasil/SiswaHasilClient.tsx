@@ -77,14 +77,17 @@ export default function SiswaHasilClient({ attempt, allAttempts, hideBackLink }:
             const isCorrect = q.answer_key ? studentAnswer.trim().toLowerCase() === q.answer_key.trim().toLowerCase() : null;
 
             return (
-              <div key={q.id} className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+              <div key={q.id} className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-gray-100">
                 <div className="flex items-start gap-4">
-                  <div className="flex-shrink-0 w-10 h-10 bg-namsan-soft rounded-full flex items-center justify-center font-bold text-namsan-text-muted">
+                  <div className="hidden sm:flex flex-shrink-0 w-10 h-10 bg-namsan-soft rounded-full items-center justify-center font-bold text-namsan-text-muted">
                     {index + 1}
                   </div>
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <div className="mb-4">
-                      <span className="text-xs font-bold text-namsan-text-muted uppercase tracking-wider">{q.type.replace('_', ' ')}</span>
+                      <span className="text-xs font-bold text-namsan-text-muted uppercase tracking-wider flex items-center gap-2">
+                        <span className="sm:hidden inline-flex w-6 h-6 bg-namsan-soft rounded-full items-center justify-center text-namsan-text-muted">{index + 1}</span>
+                        {q.type.replace('_', ' ')}
+                      </span>
                       <p className="text-lg text-namsan-text font-medium mt-1 whitespace-pre-wrap">{q.question_text}</p>
                     </div>
                     
@@ -101,7 +104,7 @@ export default function SiswaHasilClient({ attempt, allAttempts, hideBackLink }:
                       </div>
                     )}
 
-                    {q.type === 'MULTIPLE_CHOICE' && (
+                    {(q.type === 'MULTIPLE_CHOICE' || q.format === 'MULTIPLE_CHOICE') && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
                         {['A', 'B', 'C', 'D'].map((opt) => {
                           const isStudentChoice = studentAnswer.toUpperCase() === opt;
@@ -112,7 +115,7 @@ export default function SiswaHasilClient({ attempt, allAttempts, hideBackLink }:
                           else if (isStudentChoice && !isCorrectChoice) optStyle = "border-red-400 bg-red-50 text-red-600 line-through opacity-70";
 
                           return (
-                            <div key={opt} className={`p-4 rounded-xl border-2 text-left transition-all flex flex-col ${optStyle}`}>
+                            <div key={opt} className={`p-3 sm:p-4 rounded-xl border-2 text-left transition-all flex flex-col ${optStyle}`}>
                               <span className="font-bold">Pilihan {opt}</span>
                               {q[`option_${opt.toLowerCase()}`] && (
                                 <span className="text-sm mt-1">
@@ -125,7 +128,7 @@ export default function SiswaHasilClient({ attempt, allAttempts, hideBackLink }:
                       </div>
                     )}
 
-                    {q.type !== 'MULTIPLE_CHOICE' && (
+                    {q.type !== 'MULTIPLE_CHOICE' && q.format !== 'MULTIPLE_CHOICE' && (
                       <div className="space-y-3 mb-4">
                         <div className="p-4 bg-gray-50 rounded-xl border border-gray-100">
                           <span className="text-xs font-bold text-gray-500 block mb-1">JAWABAN KAMU</span>
@@ -139,8 +142,10 @@ export default function SiswaHasilClient({ attempt, allAttempts, hideBackLink }:
 
                           {qa?.transcript ? (
                             <div className="mt-2 p-3 bg-white border border-gray-200 rounded-lg">
-                              <span className="text-xs font-bold text-indigo-700 block mb-1">TRANSKRIP AI (Speech-to-Text)</span>
-                              <p className="font-medium text-gray-800 italic">"{qa.transcript}"</p>
+                              <span className="text-xs font-bold text-indigo-700 block mb-1">
+                                {qa.transcript.startsWith("[Transkrip Browser]") ? "TRANSKRIP (Pengenal Suara)" : "TRANSKRIP AI (Speech-to-Text)"}
+                              </span>
+                              <p lang="ko" className="font-medium text-gray-800 italic break-words">&quot;{qa.transcript.replace(/^\[(AI Transcript|Transkrip Browser)\]\s*/, "")}&quot;</p>
                             </div>
                           ) : (
                              <p className="font-medium text-namsan-text">{studentAnswer}</p>
@@ -161,16 +166,16 @@ export default function SiswaHasilClient({ attempt, allAttempts, hideBackLink }:
                     </div>
 
                     {/* AI Recommendations / Insights */}
-                    <div className="mt-6 p-5 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-2xl border border-indigo-100 flex gap-4 items-start relative overflow-hidden shadow-sm">
+                    <div className="mt-6 p-4 sm:p-5 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-2xl border border-indigo-100 flex gap-4 items-start relative overflow-hidden shadow-sm">
                       <div className="absolute -top-4 -right-4 w-24 h-24 bg-gradient-to-br from-indigo-200 to-purple-200 rounded-full blur-2xl opacity-50 -z-10"></div>
-                      <div className="mt-1 flex-shrink-0 text-indigo-600 bg-white p-2 rounded-xl shadow-sm border border-indigo-50">
+                      <div className="hidden sm:block mt-1 flex-shrink-0 text-indigo-600 bg-white p-2 rounded-xl shadow-sm border border-indigo-50">
                         <BrainCircuit className="w-6 h-6" />
                       </div>
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <span className="text-sm font-extrabold text-indigo-900 flex items-center gap-2 mb-1.5">
                           ✨ Rekomendasi AI
                         </span>
-                        <p className="text-sm text-indigo-950/80 leading-relaxed font-medium">
+                        <p className="text-sm text-indigo-950/80 leading-relaxed font-medium whitespace-pre-line break-words">
                           {qa?.ai_feedback ? qa.ai_feedback : (
                             isCorrect === true ? 
                               "Kerja bagus! Analisis kami menunjukkan pemahaman Anda pada konsep ini sudah sangat solid. Teruskan performa luar biasa ini ke materi berikutnya." :
