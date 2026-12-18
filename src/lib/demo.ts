@@ -21,6 +21,14 @@ export const DEMO_GEMINI_MODEL = process.env.GEMINI_DEMO_MODEL || "gemini-2.5-fl
 export const DEMO_BOOTH_LOCATION = process.env.NEXT_PUBLIC_DEMO_BOOTH || "Lobby Gedung E";
 export const DEMO_BOOTH_INVITE = `Mau coba versi lengkap dengan AI penuh? Datangi booth kami di ${DEMO_BOOTH_LOCATION}! 🎪`;
 
+/**
+ * Mode AI hemat untuk semua akun (env AI_LITE_MODE=on): penilaian & rekomendasi tanpa Gemini,
+ * Speaking memakai pengenal suara browser. Dipakai saat kuota Gemini habis (mis. saat pameran).
+ */
+export function aiLiteMode(): boolean {
+  return ["on", "1", "true", "yes"].includes((process.env.AI_LITE_MODE || "").toLowerCase());
+}
+
 export function isDemoGuest(username?: string | null): boolean {
   return !!username && username.startsWith(DEMO_GUEST_PREFIX);
 }
@@ -35,10 +43,12 @@ const normalize = (t: string) =>
 const hasHangul = (t: string) => /[\u3131-\uD79D]/.test(t);
 
 /** Penilaian Writing/isian tanpa AI: dibandingkan dengan kunci jawaban. */
-export function gradeTextLocally(q: { answer_key: string | null }, studentAnswer: string): { skor: number; feedback: string } {
+export function gradeTextLocally(q: { answer_key: string | null }, studentAnswer: string, note?: string): { skor: number; feedback: string } {
   const answer = (studentAnswer || "").trim();
   const keyRaw = (q.answer_key || "").trim();
-  const tag = `\n\n⚡ Mode Demo Cepat: dinilai otomatis. Di versi lengkap, AI memberi koreksi tata bahasa yang detail. ${DEMO_BOOTH_INVITE}`;
+  const tag = note !== undefined
+    ? (note ? `\n\n${note}` : "")
+    : `\n\n⚡ Mode Demo Cepat: dinilai otomatis. Di versi lengkap, AI memberi koreksi tata bahasa yang detail. ${DEMO_BOOTH_INVITE}`;
   if (!answer) return { skor: 0, feedback: "Jawaban masih kosong. Coba tulis jawabanmu dulu ya!" + tag };
 
   const openEnded = /^contoh\s*:/i.test(keyRaw);

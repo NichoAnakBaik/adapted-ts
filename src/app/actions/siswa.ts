@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { AdaptEdAI, GEMINI_MODEL, withGeminiRetry, isRateLimitError } from "@/lib/aiEvaluator";
 import { ACTIVE_ENROLLMENT, getUserFullName } from "@/lib/access";
-import { isDemoGuest, gradeTextLocally, gradeSpeakingLocally, demoRecommendation, demoAnalyticsReport, DEMO_GEMINI_MODEL, DEMO_SPEAKING_LIMIT, DEMO_BOOTH_INVITE } from "@/lib/demo";
+import { aiLiteMode, isDemoGuest, gradeTextLocally, gradeSpeakingLocally, demoRecommendation, demoAnalyticsReport, DEMO_GEMINI_MODEL, DEMO_SPEAKING_LIMIT, DEMO_BOOTH_INVITE } from "@/lib/demo";
 import { redirect } from "next/navigation";
 import { saveUploadedFile, saveBase64File } from "@/lib/upload";
 import fs from "fs/promises";
@@ -201,8 +201,8 @@ export async function getDashboardStats() {
     }
 
     const geminiApiKey = process.env.GEMINI_API_KEY;
-    if (isDemoGuest(session.user.username)) {
-      // Mode demo: tanpa panggilan AI supaya dashboard cepat & hemat kuota
+    if (isDemoGuest(session.user.username) || aiLiteMode()) {
+      // Mode demo / AI hemat: tanpa panggilan AI supaya dashboard cepat & hemat kuota
       mlRecommendation = demoRecommendation(masteryPercentage, weakPointName);
     } else if (geminiApiKey) {
       try {
@@ -368,6 +368,8 @@ export async function submitExam(formData: FormData) {
 
   const ai = new AdaptEdAI(process.env.GEMINI_API_KEY || "");
   const isDemo = isDemoGuest(session.user.username);
+  // Penilaian tanpa Gemini: akun tamu demo, atau semua akun saat AI_LITE_MODE=on
+  const liteAi = isDemo || aiLiteMode();
   // Batas waktu total penilaian (Vercel memotong di 60 detik): sisakan waktu untuk simpan ke database
   const gradingDeadline = Date.now() + 45000;
   const timeLeft = () => gradingDeadline - Date.now();
@@ -446,12 +448,12 @@ export async function submitExam(formData: FormData) {
       };
     });
     let graded = new Map<string, { skor: number; feedback: string }>();
-    if (isDemo) {
-      // Mode Demo Cepat: semua soal teks dinilai tanpa AI (instan & tanpa kuota)
+    if (liteAi) {
+      // Mode Demo Cepat / AI hemat: semua soal teks dinilai tanpa AI (instan & tanpa kuota)
       for (const b of batch) {
         const r = b.fixedScore !== undefined
           ? { skor: b.fixedScore, feedback: mcFallback(b.question, b.studentAnswer, b.correct) }
-          : gradeTextLocally(b.question, b.studentAnswer);
+          : gradeTextLocally(b.question, b.studentAnswer, isDemo ? undefined : "");
         results.set(b.id, { score: r.skor, ai_feedback: r.feedback, transcript: null });
       }
       return;
@@ -474,7 +476,7 @@ export async function submitExam(formData: FormData) {
       }
       // Waktu hampir habis -> nilai otomatis dari kunci supaya siswa tetap dapat hasil
       if (timeLeft() < 22000) {
-        graded.set(b.id, gradeTextLocally(b.question, b.studentAnswer));
+        graded.set(b.id, gradeTextLocally(b.question, b.studentAnswer, isDemo ? undefined : "(Dinilai otomatis karena AI sedang lambat.)"));
         return;
       }
       const r = await ai.evaluateQuestionDynamic(b.question, b.studentAnswer);
@@ -514,8 +516,10 @@ export async function submitExam(formData: FormData) {
       }
       // Transkrip dari pengenal suara browser (Chrome/Edge/Safari), dipakai tanpa Gemini di mode demo
       const browserText = String(p.data.browser_transcript || "").trim().slice(0, 500);
-      if (isDemo && browserText) {
-        const r = gradeSpeakingLocally(p.q, browserText, `Mode Demo Cepat: dinilai dari pengenal suara browser. ${DEMO_BOOTH_INVITE}`);
+      if (liteAi && browserText) {
+        const r = gradeSpeakingLocally(p.q, browserText, isDemo
+          ? `Mode Demo Cepat: dinilai dari pengenal suara browser. ${DEMO_BOOTH_INVITE}`
+          : "Dinilai dari pengenal suara browser.");
         results.set(p.q.id, { score: r.skor, transcript: r.transcript, ai_feedback: r.feedback });
         return;
       }
@@ -840,7 +844,7 @@ export async function getStudentAnalytics() {
   }
 
   let aiReport = "";
-  if (attempts.length > 0 && isDemoGuest(session.user.username)) {
+  if (attempts.length > 0 && (isDemoGuest(session.user.username) || aiLiteMode())) {
     aiReport = demoAnalyticsReport(attempts.length, recommendedModule);
   } else if (attempts.length > 0) {
     const geminiApiKey = process.env.GEMINI_API_KEY;
