@@ -10,6 +10,7 @@ import crypto from "crypto";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { GEMINI_MODEL, withGeminiRetry } from "@/lib/aiEvaluator";
 import { getUserFullName } from "@/lib/access";
+import { aiLiteMode } from "@/lib/demo";
 
 
 // Basic authorization check for Pengajar
@@ -94,7 +95,9 @@ export async function getTeacherDashboardStats() {
   const globalAttendanceRate = attendances.length > 0 ? Math.round((presentCount / attendances.length) * 100) : 0;
   
   let recommendationText = `Sistem AI belum dapat mendeteksi pola karena data masih sedikit.`;
-  if (questionAttempts.length > 0 || attendances.length > 0) {
+  if (aiLiteMode() && (questionAttempts.length > 0 || attendances.length > 0)) {
+    recommendationText = `Rata-rata kehadiran kelas ${globalAttendanceRate}%. Pantau siswa dengan nilai terendah di menu Analitik, lalu berikan latihan tambahan pada skill yang masih lemah.`;
+  } else if (questionAttempts.length > 0 || attendances.length > 0) {
     const geminiApiKey = process.env.GEMINI_API_KEY;
     if (geminiApiKey) {
       try {
@@ -318,7 +321,17 @@ export async function getTeacherAnalytics() {
   const topCluster = clusters[2].map(p => `${p.name} (Rata-rata: ${p.average})`);
 
   let aiReport = "";
-  if (performanceList.length > 0) {
+  if (performanceList.length > 0 && aiLiteMode()) {
+    aiReport = `## Ringkasan Kelas (K-Means)
+- **Perlu bimbingan (${atRiskCluster.length} siswa):** ${atRiskCluster.join(", ") || "-"}
+- **Menengah (${averageCluster.length} siswa):** ${averageCluster.join(", ") || "-"}
+- **Unggul (${topCluster.length} siswa):** ${topCluster.join(", ") || "-"}
+
+## Saran Tindak Lanjut
+1. Beri latihan dasar & pendampingan untuk kelompok yang perlu bimbingan.
+2. Beri variasi soal Writing & Speaking untuk kelompok menengah.
+3. Beri materi pengayaan untuk kelompok unggul.`;
+  } else if (performanceList.length > 0) {
     const geminiApiKey = process.env.GEMINI_API_KEY;
     if (geminiApiKey) {
       try {
